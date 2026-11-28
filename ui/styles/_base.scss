@@ -1,0 +1,18 @@
+@use "variables" as *;
+
+.app {
+	margin: 0;
+	background: #181d20;
+	color: #edf3f2;
+	font:
+		14px/1.5 "Segoe UI",
+		sans-serif;
+	letter-spacing: 0;
+	color-scheme: dark;
+}
+.lucide {
+	width: 18px;
+	height: 18px;
+	flex: 0 0 18px;
+	vertical-align: middle;
+}

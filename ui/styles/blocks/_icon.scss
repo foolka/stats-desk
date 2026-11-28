@@ -1,0 +1,20 @@
+@use "../variables" as *;
+@use "../mixins" as *;
+.b-icon {
+	@include control;
+	width: 38px;
+	padding: 7px;
+	flex: 0 0 38px;
+	&--close {
+		border-radius: 0;
+		border-color: transparent;
+		background: transparent;
+		height: 100%;
+	}
+	&--close:hover {
+		background: #ac3948;
+	}
+	&--danger {
+		color: #f6a1a3;
+	}
+}

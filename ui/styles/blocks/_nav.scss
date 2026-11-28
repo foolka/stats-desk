@@ -1,0 +1,37 @@
+@use "../variables" as *;
+.b-nav {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 11px 12px;
+	margin-bottom: 4px;
+	border: 1px solid transparent;
+	border-radius: 5px;
+	background: transparent;
+	color: #ccd7d9;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	&:hover {
+		background: #303b3e;
+	}
+	&:active {
+		background: #3b4c4d;
+		outline: 1px solid $accent;
+	}
+	&:focus-visible {
+		outline: 2px solid $accent;
+	}
+	&.is-active {
+		background: #2b4440;
+		color: #a4edda;
+		border-color: #527c70;
+	}
+	@media screen and (max-width: 750px) {
+		font-size: 0;
+		gap: 0;
+		justify-content: center;
+		padding: 11px 0;
+	}
+}

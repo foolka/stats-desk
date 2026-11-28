@@ -1,0 +1,24 @@
+name: Stats Desk checks
+on: [push, pull_request]
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.14.0'
+          cache: npm
+      - run: npm ci
+      - name: Use canonical isolated temporary directory
+        shell: pwsh
+        run: |
+          $temp = Join-Path $env:RUNNER_TEMP 'stats-desk-tests'
+          New-Item -ItemType Directory -Path $temp -Force | Out-Null
+          "TEMP=$temp" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "TMP=$temp" | Out-File -FilePath $env:GITHUB_ENV -Append
+      - run: npm test
+      - run: npm run assets
+      - run: npm run styles
+      - run: npm run test:ui
+      - run: npm audit --omit=dev --audit-level=high

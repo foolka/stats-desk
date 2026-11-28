@@ -1,0 +1,7 @@
+@use "../variables" as *;
+.b-path {
+	overflow-wrap: anywhere;
+	font-size: 13px;
+	color: $muted;
+	padding: 10px 0;
+}

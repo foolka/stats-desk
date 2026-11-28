@@ -1,0 +1,10 @@
+@use "../variables" as *;
+.b-metrics {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	border-top: 1px solid $line;
+	border-bottom: 1px solid $line;
+	@media screen and (max-width: 1100px) {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}

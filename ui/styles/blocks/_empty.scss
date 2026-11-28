@@ -1,0 +1,10 @@
+@use "../variables" as *;
+.b-empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
+	padding: 60px 20px;
+	color: $muted;
+	text-align: center;
+}

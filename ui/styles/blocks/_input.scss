@@ -1,0 +1,39 @@
+@use "../variables" as *;
+.b-input {
+	width: 100%;
+	box-sizing: border-box;
+	min-height: 40px;
+	padding: 9px 14px;
+	background: $panel;
+	color: #f0f6f4;
+	border: 1px solid #4a595d;
+	border-radius: 5px;
+	font:
+		14px/1.4 "Segoe UI",
+		sans-serif;
+	caret-color: #ffffff;
+	letter-spacing: 0;
+	&:focus {
+		outline: 2px solid $accent;
+		outline-offset: 1px;
+	}
+	&--area {
+		resize: vertical;
+		min-height: 120px;
+	}
+	&--search {
+		max-width: 320px;
+	}
+	&--color {
+		padding: 5px 8px;
+		height: 40px;
+		cursor: pointer;
+	}
+	&--select {
+		padding-right: 32px;
+	}
+	.b-toolbar & {
+		width: auto;
+		max-width: 100%;
+	}
+}

@@ -1,0 +1,33 @@
+@use "variables" as *;
+@mixin control {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 9px;
+	min-height: 38px;
+	padding: 8px 14px;
+	border: 1px solid #50605f;
+	border-radius: 5px;
+	background: #283235;
+	color: #eff6f3;
+	font: inherit;
+	font-weight: 500;
+	cursor: pointer;
+	box-sizing: border-box;
+	&:hover {
+		background: #364543;
+		border-color: $accent;
+	}
+	&:active {
+		background: #45645a;
+		outline: 1px solid $accent;
+	}
+	&:focus-visible {
+		outline: 2px solid $accent;
+		outline-offset: 2px;
+	}
+	&:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+}

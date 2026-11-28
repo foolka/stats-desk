@@ -1,0 +1,27 @@
+@use "../variables" as *;
+.b-ranking {
+	margin-bottom: 24px;
+	&__list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	&__row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 12px 0;
+		border-bottom: 1px solid #333f42;
+	}
+	&__rank {
+		width: 18px;
+		color: $muted;
+		font-size: 12px;
+	}
+	&__value {
+		margin-left: auto;
+		font-size: 15px;
+		color: #e9cd94;
+		white-space: nowrap;
+	}
+}

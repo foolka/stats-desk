@@ -1,0 +1,9 @@
+@use "../variables" as *;
+.b-details {
+	padding-top: 14px;
+	&__summary {
+		cursor: pointer;
+		color: $muted;
+		margin-bottom: 14px;
+	}
+}

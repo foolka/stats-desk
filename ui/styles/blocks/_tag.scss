@@ -1,0 +1,19 @@
+@use "../variables" as *;
+.b-tag {
+	display: inline-block;
+	font-size: 11px;
+	color: #abe8d5;
+	background: #2e443e;
+	border-radius: 3px;
+	padding: 3px 7px;
+	margin: 2px;
+	white-space: nowrap;
+	&--pink {
+		color: #f4b5d7;
+		background: #4a3445;
+	}
+	&--error {
+		color: #ffb1a7;
+		background: #513633;
+	}
+}

@@ -1,0 +1,12 @@
+@use "../variables" as *;
+.b-filter {
+	display: flex;
+	align-items: flex-end;
+	gap: 12px;
+	flex-wrap: wrap;
+	padding-bottom: 20px;
+	border-bottom: 1px solid $line;
+	&[hidden] {
+		display: none;
+	}
+}

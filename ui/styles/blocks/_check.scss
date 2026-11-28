@@ -1,0 +1,14 @@
+@use "../variables" as *;
+.b-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
+	cursor: pointer;
+	min-height: 30px;
+	&__input {
+		accent-color: $accent;
+		width: 17px;
+		height: 17px;
+		flex: 0 0 17px;
+	}
+}

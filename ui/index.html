@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'"
+		/>
+		<title>Stats Desk</title>
+		<link rel="stylesheet" href="style.css" />
+	</head>
+	<body class="app">
+		<header class="b-titlebar">
+			<img class="b-titlebar__icon" src="../assets/icon.png" alt="" />
+			<span class="b-titlebar__name">Stats Desk</span>
+			<span class="b-titlebar__version" id="version"></span>
+			<div class="b-titlebar__status" id="connection"></div>
+			<div class="b-titlebar__buttons">
+				<button class="b-icon" data-window="windowTray" title="Свернуть в трей" aria-label="Свернуть в трей">
+					<i data-lucide="panel-bottom-close"></i>
+				</button>
+				<button class="b-icon" data-window="windowMinimize" title="Свернуть" aria-label="Свернуть">
+					<i data-lucide="minus"></i>
+				</button>
+				<button class="b-icon" data-window="windowMaximize" title="Развернуть" aria-label="Развернуть">
+					<i data-lucide="square"></i>
+				</button>
+				<button class="b-icon b-icon--close" data-window="windowClose" title="Закрыть" aria-label="Закрыть">
+					<i data-lucide="x"></i>
+				</button>
+			</div>
+		</header>
+		<div class="l-app">
+			<aside class="b-sidebar">
+				<div class="b-sidebar__channel" id="channel">Канал не подключён</div>
+				<nav class="b-sidebar__nav" id="nav" aria-label="Разделы"></nav>
+				<div class="b-sidebar__footer">
+					<button class="b-button b-button--wide" id="collect">
+						<i data-lucide="pause"></i><span>Сбор статистики</span>
+					</button>
+					<div class="b-sidebar__note" id="collect-note"></div>
+				</div>
+			</aside>
+			<main class="b-main">
+				<div class="b-main__top">
+					<h1 class="b-main__title" id="title">Обзор</h1>
+					<div class="b-main__tools">
+						<button class="b-icon" id="export" title="Экспорт статистики" aria-label="Экспорт статистики">
+							<i data-lucide="download"></i>
+						</button>
+						<button class="b-icon" id="refresh" title="Обновить" aria-label="Обновить">
+							<i data-lucide="refresh-cw"></i>
+						</button>
+					</div>
+				</div>
+				<div class="b-filter" id="filters">
+					<label class="b-field b-field--period"
+						>Период<select class="b-input b-input--select" id="session">
+							<option value="all">Всё время наблюдения</option>
+						</select></label
+					>
+					<label class="b-field">Эфиры с<input class="b-input" type="date" id="from" /></label>
+					<label class="b-field">По<input class="b-input" type="date" id="to" /></label>
+					<button class="b-icon" id="clear-filter" title="Сбросить фильтры" aria-label="Сбросить фильтры">
+						<i data-lucide="filter-x"></i>
+					</button>
+				</div>
+				<div class="b-notice" id="coverage"></div>
+				<div id="content" class="b-main__content"></div>
+			</main>
+		</div>
+		<div class="b-toast" id="toast" role="status" hidden></div>
+		<dialog class="b-dialog" id="modal">
+			<form method="dialog" class="b-dialog__form" id="modal-form">
+				<h2 class="b-dialog__title" id="modal-title"></h2>
+				<div class="b-dialog__body" id="modal-body"></div>
+				<div class="b-dialog__actions">
+					<button class="b-button" value="cancel">Отмена</button>
+					<button class="b-button b-button--primary" id="modal-ok" value="confirm">Подтвердить</button>
+				</div>
+			</form>
+		</dialog>
+		<script src="vendor/lucide.js"></script>
+		<script src="app.js"></script>
+	</body>
+</html>

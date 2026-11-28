@@ -1,0 +1,31 @@
+@use "../variables" as *;
+.b-metric {
+	padding: 22px 14px;
+	border-right: 1px solid $line;
+	&__label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 12px;
+		color: $muted;
+	}
+	&__value {
+		display: block;
+		font-size: 32px;
+		font-weight: 650;
+		margin-top: 6px;
+		color: $accent;
+	}
+	&:nth-child(2) {
+		border-top: 2px solid #c8b9ee;
+	}
+	&:nth-child(3) {
+		border-top: 2px solid #f0c778;
+	}
+	&:nth-child(4) {
+		border-top: 2px solid #eea6a4;
+	}
+	&:last-child {
+		border-right: 0;
+	}
+}

@@ -1,0 +1,22 @@
+@use "../variables" as *;
+.b-table {
+	width: 100%;
+	border-collapse: collapse;
+	text-align: left;
+	&__th {
+		font-size: 12px;
+		color: $muted;
+		font-weight: 500;
+		padding: 12px 14px;
+		border-bottom: 1px solid #596765;
+	}
+	&__td {
+		padding: 13px 14px;
+		border-bottom: 1px solid #344144;
+		font-size: 13px;
+		overflow-wrap: anywhere;
+	}
+	&__tr:hover {
+		background: #ffffff04;
+	}
+}

@@ -1,0 +1,5 @@
+@use "../variables" as *;
+.b-muted {
+	color: $muted;
+	font-size: 12px;
+}

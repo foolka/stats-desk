@@ -1,0 +1,26 @@
+@use "../variables" as *;
+.b-dialog {
+	background: $panel;
+	color: #edf3f2;
+	border: 1px solid #718e83;
+	border-radius: 8px;
+	padding: 26px;
+	width: min(460px, calc(100vw - 72px));
+	box-shadow: 0 20px 80px #0008;
+	&::backdrop {
+		background: #0009;
+		backdrop-filter: blur(3px);
+	}
+	&__title {
+		font-size: 21px;
+		margin: 0 0 20px;
+	}
+	&__body {
+		margin-bottom: 24px;
+	}
+	&__actions {
+		display: flex;
+		gap: 10px;
+		justify-content: flex-end;
+	}
+}

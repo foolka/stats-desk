@@ -1,0 +1,12 @@
+@use "../variables" as *;
+.b-highlight {
+	padding: 20px 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	&__word {
+		font-size: 27px;
+		color: #efc481;
+		overflow-wrap: anywhere;
+	}
+}

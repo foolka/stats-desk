@@ -1,0 +1,10 @@
+node_modules/
+release/
+artifacts/
+AGENTS.md
+*.sqlite*
+*.db
+*.bin
+*.log
+core/*.node
+ui/vendor/

@@ -1,0 +1,91 @@
+.overlay {
+	margin: 0;
+	background: transparent;
+	overflow: hidden;
+	color: #f3f7f6;
+	font-family: "Segoe UI", sans-serif;
+	letter-spacing: 0;
+}
+.board {
+	position: absolute;
+	width: 1800px;
+	left: 60px;
+	top: 190px;
+}
+.board[hidden] {
+	display: none;
+}
+.board__eyebrow {
+	color: var(--accent, #78dec5);
+	font-size: 22px;
+	font-weight: 700;
+	margin-bottom: 12px;
+}
+.board__heading {
+	font-size: 46px;
+	font-weight: 700;
+	margin-bottom: 38px;
+	max-width: 1600px;
+	overflow-wrap: anywhere;
+}
+.board__cards {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 24px;
+}
+.stat-card {
+	height: 470px;
+	padding: 30px;
+	box-sizing: border-box;
+	border-radius: 8px;
+	border: 1px solid #ffffff25;
+	border-top: 4px solid var(--accent, #78dec5);
+	background: var(--background, #182320e6);
+	box-shadow: 0 14px 32px #00000030;
+	visibility: hidden;
+}
+.stat-card__title {
+	font-size: 28px;
+	font-weight: 700;
+	color: var(--accent, #78dec5);
+	margin-bottom: 28px;
+	overflow-wrap: anywhere;
+}
+.stat-card__row {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 55px;
+	padding: 5px 0;
+	font-size: var(--size, 32px);
+}
+.stat-card__image {
+	width: 40px;
+	height: 40px;
+	object-fit: contain;
+	border-radius: 6px;
+	flex: 0 0 40px;
+}
+.stat-card__name {
+	min-width: 0;
+	flex: 1;
+	font-size: inherit;
+	overflow-wrap: anywhere;
+	max-height: 55px;
+	line-height: 1.15;
+}
+.stat-card__value {
+	font-weight: 700;
+	font-size: 25px;
+	color: #f0c875;
+	white-space: nowrap;
+}
+.stat-card__empty {
+	font-size: 25px;
+	color: #b0c1bb;
+}
+.board__page {
+	margin-top: 24px;
+	font-size: 23px;
+	color: #d4e3dc;
+}

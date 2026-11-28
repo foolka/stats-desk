@@ -1,0 +1,43 @@
+@use "../variables" as *;
+.b-sidebar {
+	display: flex;
+	flex-direction: column;
+	border-right: 1px solid $line;
+	background: #20272b;
+	min-height: 0;
+	&__channel {
+		padding: 22px 18px 16px;
+		font-size: 13px;
+		color: $accent;
+		overflow-wrap: anywhere;
+	}
+	&__nav {
+		padding: 0 10px;
+		overflow-y: auto;
+		flex: 1;
+	}
+	&__footer {
+		border-top: 1px solid $line;
+		padding: 14px 10px;
+	}
+	&__note {
+		padding: 8px 4px 0;
+		color: $muted;
+		font-size: 11px;
+	}
+	&__channel {
+		@media screen and (max-width: 750px) {
+			display: none;
+		}
+	}
+	&__footer {
+		@media screen and (max-width: 750px) {
+			display: none;
+		}
+	}
+	&__nav {
+		@media screen and (max-width: 750px) {
+			padding: 8px 4px;
+		}
+	}
+}

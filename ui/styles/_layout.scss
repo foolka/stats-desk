@@ -1,0 +1,8 @@
+.l-app {
+	display: grid;
+	grid-template-columns: 210px minmax(0, 1fr);
+	height: calc(100vh - 53px);
+	@media screen and (max-width: 750px) {
+		grid-template-columns: 58px minmax(0, 1fr);
+	}
+}

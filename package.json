@@ -1,0 +1,23 @@
+{
+	"name": "stats-desk",
+	"productName": "Stats Desk",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Local Twitch audience statistics and roles with an OBS summary overlay",
+	"author": "FermionaPlay",
+	"license": "GPL-2.0-or-later",
+	"main": "main.cjs",
+	"engines": { "node": ">=24.14.0 <25" },
+	"scripts": {
+		"start": "electron .",
+		"test": "node --test tests/*.test.cjs",
+		"test:ui": "node tools/test-ui.cjs",
+		"assets": "node tools/create-assets.cjs",
+		"styles": "node tools/styles.cjs",
+		"build": "node tools/build.cjs",
+		"installer": "node tools/build-installer.cjs"
+	},
+	"dependencies": { "@twurple/api": "8.2.0", "@twurple/auth": "8.2.0", "@twurple/eventsub-ws": "8.2.0", "lucide": "0.468.0" },
+	"overrides": { "@electron/asar": { "glob": "14.0.3", "minimatch": "11.0.2" } },
+	"devDependencies": { "@electron/packager": "20.3.0", "electron": "42.11.18", "playwright": "1.58.2", "sass-embedded-win32-x64": "1.106.1" }
+}

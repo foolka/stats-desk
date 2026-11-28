@@ -1,0 +1,6 @@
+@use "../variables" as *;
+.b-cell-note {
+	display: block;
+	font-size: 11px;
+	color: $muted;
+}

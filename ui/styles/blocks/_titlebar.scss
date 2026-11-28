@@ -1,0 +1,44 @@
+@use "../variables" as *;
+.b-titlebar {
+	height: 52px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding-left: 18px;
+	border-bottom: 1px solid $line;
+	background: #20282b;
+	-webkit-app-region: drag;
+	user-select: none;
+	&__icon {
+		width: 28px;
+		height: 28px;
+	}
+	&__name {
+		font-weight: 700;
+		font-size: 16px;
+		white-space: nowrap;
+	}
+	&__version {
+		font-size: 11px;
+		color: $muted;
+	}
+	&__status {
+		margin-left: auto;
+		font-size: 12px;
+		color: $accent;
+	}
+	&__buttons {
+		display: flex;
+		align-self: stretch;
+		-webkit-app-region: no-drag;
+	}
+	@media screen and (max-width: 750px) {
+		gap: 6px;
+		padding-left: 8px;
+	}
+	&__status {
+		@media screen and (max-width: 750px) {
+			display: none;
+		}
+	}
+}

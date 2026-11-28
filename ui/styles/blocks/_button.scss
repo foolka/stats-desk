@@ -1,0 +1,18 @@
+@use "../variables" as *;
+@use "../mixins" as *;
+.b-button {
+	@include control;
+	&--primary {
+		background: $accent;
+		color: #153229;
+		border-color: $accent;
+	}
+	&--primary:hover {
+		background: #a1ecd9;
+		color: #153229;
+	}
+	&--wide {
+		width: 100%;
+		font-size: 12px;
+	}
+}
