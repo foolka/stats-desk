@@ -25,10 +25,14 @@ async function check({ page, app, output }) {
 	assert.equal(await page.locator("#vip-capacity").inputValue(), "90", "Role filters must preserve the draft");
 	await page.locator("#roles-reset").click();
 	await page.locator('[data-role-sort="days"]').click();
-	await page.locator("[data-role-days]").first().click();
+	const dateButton = page.locator("[data-role-days]").first();
+	const dateUser = await dateButton.getAttribute("data-role-days");
+	const dateRole = await dateButton.getAttribute("data-role");
+	const dateRow = page.getByRole("row").filter({ has: page.locator(`[data-role-days="${dateUser}"][data-role="${dateRole}"]`) });
+	await dateButton.click();
 	await page.locator("#role-days").fill("123");
 	await page.locator("#modal-ok").click();
-	await page.getByText("123 дн.", { exact: true }).waitFor();
+	await dateRow.getByText("123 дн.", { exact: true }).waitFor();
 	assert.equal(await page.locator("#vip-capacity").inputValue(), "90", "Saving a role date must not discard capacity");
 	await page.locator('[data-tab="overview"]').click();
 	await page.locator("#modal").waitFor();
