@@ -317,6 +317,7 @@ async function main() {
 			),
 			false,
 		);
+		await require("./test-unsaved-ui.cjs")({ page, app, output });
 		assert.deepEqual(errors, []);
 		await app.close();
 		app = await electron.launch({

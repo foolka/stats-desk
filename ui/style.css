@@ -210,6 +210,8 @@
   border-radius: 8px;
   padding: 26px;
   width: min(460px, 100vw - 72px);
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
   box-shadow: 0 20px 80px rgba(0, 0, 0, 0.5333333333);
 }
 .b-dialog::backdrop {
@@ -227,6 +229,14 @@
   display: flex;
   gap: 10px;
   justify-content: flex-end;
+}
+.b-dialog__changes {
+  margin: 12px 0 20px;
+  padding-left: 20px;
+}
+.b-dialog__change {
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
 }
 
 .b-emotes {

@@ -6,6 +6,8 @@
 	border-radius: 8px;
 	padding: 26px;
 	width: min(460px, calc(100vw - 72px));
+	max-height: calc(100vh - 64px);
+	overflow-y: auto;
 	box-shadow: 0 20px 80px #0008;
 	&::backdrop {
 		background: #0009;
@@ -22,5 +24,13 @@
 		display: flex;
 		gap: 10px;
 		justify-content: flex-end;
+	}
+	&__changes {
+		margin: 12px 0 20px;
+		padding-left: 20px;
+	}
+	&__change {
+		margin-bottom: 8px;
+		overflow-wrap: anywhere;
 	}
 }

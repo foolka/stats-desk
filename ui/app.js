@@ -47,7 +47,6 @@ let state,
 	onlineOnly = false,
 	page = 0,
 	pending = false,
-	dirty = false,
 	liveSummaryBusy = false,
 	toastTimer,
 	pinState = "";
@@ -315,7 +314,7 @@ async function refresh(force = false) {
 			: `Сбор с ${date(state.report.collectedSince)}. Время в чате приблизительное, не время просмотра. Пропуски связи не засчитываются.`;
 		if (
 			force ||
-			(!dirty &&
+			(!StatsUnsaved.changes().length &&
 				!$("modal").open &&
 				!["INPUT", "TEXTAREA", "SELECT"].includes(
 					document.activeElement?.tagName,
@@ -330,6 +329,7 @@ async function refresh(force = false) {
 	}
 }
 function render() {
+	const drafts = StatsUnsaved.changes();
 	const r = state.report,
 		s = state.settings;
 	$("title").textContent = sections.find((x) => x[0] === tab)[1];
@@ -489,6 +489,7 @@ function render() {
 				<label class="b-field">Плотность фона, %<input class="b-input" type="number" name="opacity" min="0" max="100" value="${s.opacity}"></label>
 				<label class="b-field">Размер текста<input class="b-input" type="number" name="fontSize" min="20" max="48" value="${s.fontSize}"></label>
 				<label class="b-field">Общая ширина блоков, %<input class="b-input" type="number" name="summaryWidth" min="55" max="94" value="${s.summaryWidth}" required></label>
+				<label class="b-field">Затемнение всего слоя, %<input class="b-input" type="number" name="dimOpacity" min="0" max="100" value="${s.dimOpacity}"></label>
 			</div>
 			<button class="b-button" type="submit">${icon("save")}Сохранить оформление и порядок</button>
 		</form>
@@ -568,6 +569,7 @@ function render() {
 		);
 	}
 	$("content").innerHTML = html;
+	StatsUnsaved.mount(drafts);
 	bind();
 	icons();
 }
@@ -587,8 +589,8 @@ async function confirmDialog(title, body, label = "Подтвердить") {
 	);
 }
 function bind() {
-	StreaksEditor.bind(state, { call, refresh, notify, setDirty: (value) => { dirty = value; } });
-	FinaleEditor.bind(state, { call, refresh, notify, confirmDialog, setDirty: (value) => { dirty = value; } });
+	StreaksEditor.bind(state, { call, refresh, notify, drafts: StatsUnsaved });
+	FinaleEditor.bind(state, { call, refresh, notify, confirmDialog, drafts: StatsUnsaved });
 	const on = (id, fn) => {
 		if ($(id)) $(id).onclick = fn;
 	};
@@ -725,14 +727,15 @@ function bind() {
 	});
 	on("sync-roles", () => action("refreshRoles", null, "Списки обновлены"));
 	if ($("vip-slots-form")) {
-		$("vip-slots-form").oninput = () => { dirty = true; };
 		$("vip-slots-form").onsubmit = async (event) => {
 			event.preventDefault();
 			if (!event.currentTarget.reportValidity()) return;
 			const input = $("vip-capacity").value;
+			const submitted = StatsUnsaved.snapshot();
 			try {
-				await call("settings", { vipCapacity: input === "" ? null : Number(input) });
-				dirty = false;
+				state.settings = await call("settings", { vipCapacity: input === "" ? null : Number(input) });
+				state.report.vipSlots.capacity = state.settings.vipCapacity;
+				StatsUnsaved.accept(submitted);
 				await refresh(true);
 				notify("Лимит VIP сохранён");
 			} catch (error) { notify(error.message, true); }
@@ -819,11 +822,6 @@ function bind() {
 			);
 		};
 	if ($("overlay-form")) {
-		$("overlay-form").querySelector(".b-form-grid").insertAdjacentHTML("beforeend", `
-			<label class="b-field">Затемнение всего слоя, %
-				<input class="b-input" type="number" name="dimOpacity" min="0" max="100" value="${state.settings.dimOpacity}">
-			</label>`);
-		$("overlay-form").oninput = () => (dirty = true);
 		$("overlay-form").onsubmit = async (e) => {
 			e.preventDefault();
 			try {
@@ -832,9 +830,6 @@ function bind() {
 				notify(error.message, true);
 			}
 		};
-		document
-			.querySelectorAll('[name="block"]')
-			.forEach((el) => (el.onchange = () => (dirty = true)));
 		$("block-order").onclick = (e) => {
 			const button = e.target.closest("[data-block-move]");
 			if (!button || button.disabled) return;
@@ -850,24 +845,23 @@ function bind() {
 				item.querySelector('[data-block-move="-1"]').disabled = i === 0;
 				item.querySelector('[data-block-move="1"]').disabled = i === rows.length - 1;
 			});
-			dirty = true;
 			(button.disabled ? row.querySelector('[data-block-move]:not(:disabled)') : button)?.focus();
 		};
 	}
 	if ($("settings-form")) {
-		$("settings-form").oninput = () => (dirty = true);
 		$("settings-form").onsubmit = async (e) => {
 			e.preventDefault();
 			const data = new FormData(e.target);
+			const submitted = StatsUnsaved.snapshot();
 			try {
-				await call("settings", {
+				state.settings = await call("settings", {
 					clientId: data.get("clientId"),
 					stopwords: data.get("stopwords"),
 					excluded: data.get("excluded"),
 					closeToTray: data.has("closeToTray"),
 					hideCommands: data.has("hideCommands"),
 				});
-				dirty = false;
+				StatsUnsaved.accept(submitted);
 				notify("Настройки сохранены");
 				await refresh(true);
 			} catch (err) {
@@ -900,6 +894,7 @@ function bind() {
 async function saveOverlay() {
 	if (!$("overlay-form").reportValidity()) throw Error("Проверьте поля оформления.");
 	const data = new FormData($("overlay-form"));
+	const submitted = StatsUnsaved.snapshot();
 	state.settings = await call("settings", {
 		accent: data.get("accent"),
 		background: data.get("background"),
@@ -912,20 +907,30 @@ async function saveOverlay() {
 			(el) => el.value,
 		),
 	});
-	dirty = false;
+	StatsUnsaved.accept(submitted);
 	notify("Оформление сохранено");
 }
+// Show exact fields and return to the first pending edit when the user stays.
+async function confirmUnsaved(closing = false) {
+	const changes = StatsUnsaved.changes();
+	if (!changes.length) return true;
+	const body = `
+		<div>Не сохранено:</div>
+		<ul class="b-dialog__changes">
+			${changes.map(item => `
+				<li class="b-dialog__change">
+					${esc(item.section)}: ${esc(item.label)}${item.key === "vip-slots-form:vip-capacity" ? ` · ${esc(item.previous === "" ? "не указано" : item.previous)} → ${esc(item.value === "" ? "не указано" : item.value)}` : ""}
+				</li>`).join("\n")}
+		</ul>
+		<div>${closing ? "Закрыть приложение" : "Покинуть раздел"} без этих изменений? Уже сохранённые данные и выполненные изменения ролей останутся.</div>`;
+	const leave = await confirmDialog("Есть несохранённые изменения", body, "Не сохранять");
+	if (leave) StatsUnsaved.clear();
+	else StatsUnsaved.focus();
+	return leave;
+}
 async function navigate(next) {
-	if (
-		dirty &&
-		!(await confirmDialog(
-			"Есть несохранённые изменения",
-			"Покинуть раздел без сохранения?",
-			"Не сохранять",
-		))
-	)
-		return;
-	dirty = false;
+	if (next === tab || !await confirmUnsaved()) return;
+	StatsUnsaved.clear();
 	tab = next;
 	page = 0;
 	render();
@@ -944,12 +949,7 @@ document.querySelectorAll("[data-window]").forEach(
 		(el.onclick = async () => {
 			if (
 				el.dataset.window === "windowClose" &&
-				dirty &&
-				!(await confirmDialog(
-					"Несохранённые изменения",
-					"Закрыть приложение без сохранения настроек?",
-					"Закрыть",
-				))
+				!await confirmUnsaved(true)
 			)
 				return;
 			await call(el.dataset.window);

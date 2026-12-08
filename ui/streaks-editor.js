@@ -65,7 +65,7 @@ const StreaksEditor = (() => {
 			</section>`;
 	}
 	// Drag and keyboard movement use original 1920x1080 coordinates, not CSS pixels.
-	function bind(state, { call, refresh, notify, setDirty }) {
+	function bind(state, { call, refresh, notify, drafts }) {
 		observer?.disconnect();
 		const form = document.getElementById("streaks-form");
 		if (!form) return;
@@ -84,7 +84,7 @@ const StreaksEditor = (() => {
 		observer = new ResizeObserver(resize);
 		observer.observe(preview);
 		resize();
-		form.oninput = () => { setDirty(true); render(); };
+		form.oninput = render;
 		form.onchange = () => { clamp(); render(); };
 		board.onpointerdown = (e) => {
 			if (e.button !== 0) return;
@@ -92,7 +92,6 @@ const StreaksEditor = (() => {
 			drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, left: s.x, top: s.y };
 			board.setPointerCapture(e.pointerId);
 			board.focus();
-			setDirty(true);
 			e.preventDefault();
 		};
 		board.onpointermove = (e) => {
@@ -110,13 +109,14 @@ const StreaksEditor = (() => {
 			const step = e.shiftKey ? 10 : 1, s = read();
 			form.elements.x.value = s.x + delta[0] * step;
 			form.elements.y.value = s.y + delta[1] * step;
-			clamp(); render(); setDirty(true);
+			clamp(); render();
 		};
 		const save = async () => {
 			if (!form.reportValidity()) return false;
 			if (!/^![\p{L}\p{N}_-]{1,30}$/u.test(form.elements.command.value.trim())) throw Error("Команда начинается с ! и не содержит пробелов.");
-			await call("settings", { streaks: read() });
-			setDirty(false);
+			const submitted = drafts.snapshot();
+			state.settings = await call("settings", { streaks: read() });
+			drafts.accept(submitted);
 			return true;
 		};
 		form.onsubmit = async (e) => {

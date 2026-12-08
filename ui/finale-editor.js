@@ -67,7 +67,7 @@ const FinaleEditor = (() => {
 			</form>`;
 	}
 	// Preview never publishes drafts or counts as an OBS connection.
-	function bind(state, { call, refresh, notify, setDirty, confirmDialog }) {
+	function bind(state, { call, refresh, notify, drafts, confirmDialog }) {
 		observer?.disconnect();
 		clearTimeout(previewTimer);
 		const form = document.getElementById("finale-form");
@@ -95,15 +95,15 @@ const FinaleEditor = (() => {
 		};
 		observer = new ResizeObserver(() => { scene.style.transform = `scale(${preview.clientWidth / 1920})`; });
 		observer.observe(preview);
+		mode();
 		draw();
 		form.oninput = () => {
 			field("html").setCustomValidity("");
-			setDirty(true);
 			clearTimeout(previewTimer);
 			previewTimer = setTimeout(draw, 180);
 		};
 		form.querySelectorAll("[data-finale-mode]").forEach(button => {
-			button.onclick = () => { field("mode").value = button.dataset.finaleMode; field("html").setCustomValidity(""); mode(); draw(); setDirty(true); };
+			button.onclick = () => { field("mode").value = button.dataset.finaleMode; field("html").setCustomValidity(""); mode(); draw(); };
 		});
 		for (const key of ["html", "css"]) {
 			const input = document.getElementById("finale-import-" + key);
@@ -118,7 +118,7 @@ const FinaleEditor = (() => {
 					if (!form.isConnected) return;
 					field(key).value = text;
 					field("html").setCustomValidity("");
-					setDirty(true); draw();
+					draw();
 				} catch (error) { notify(error.message, true); }
 				finally { input.value = ""; }
 			};
@@ -128,7 +128,7 @@ const FinaleEditor = (() => {
 			const defaults = StatsFinale.settings();
 			for (const { key } of StatsFinale.BLOCKS) { field(key + "Enabled").checked = true; field(key + "Text").value = defaults.blocks[key].text; }
 			field("decoration").checked = true;
-			setDirty(true); draw();
+			draw();
 		};
 		const save = async show => {
 			if (busy) return;
@@ -136,9 +136,10 @@ const FinaleEditor = (() => {
 			field("html").setCustomValidity(value.enabled && value.mode === "custom" && !value.html.trim() ? "Добавьте HTML или выберите готовый шаблон." : "");
 			if (!form.reportValidity()) return;
 			busy = true; form.inert = true;
+			const submitted = drafts.snapshot();
 			try {
-				await call("settings", { finale: value });
-				setDirty(false);
+				state.settings = await call("settings", { finale: value });
+				drafts.accept(submitted);
 				if (show) await call("showFinale");
 				notify(show ? "Экран Спасибо показан в OBS" : "Экран Спасибо сохранён");
 				await refresh(true);
