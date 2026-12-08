@@ -1,5 +1,16 @@
 const assert = require("node:assert/strict"), path = require("node:path");
 
+// Imports can replace the sandboxed preview while the input debounce is pending.
+async function readPreview(locator, read) {
+	const deadline = Date.now() + 5000;
+	while (true) {
+		try { return await locator.evaluate(read, undefined, { timeout: 5000 }); }
+		catch (error) {
+			if (!/Frame was detached|Execution context was destroyed/.test(error.message) || Date.now() >= deadline) throw error;
+		}
+	}
+}
+
 // Exercise saved settings through the real IPC, while OBS reads the same isolated fixture.
 module.exports = async function checkFinale({ page, source, app, output }) {
 	await page.locator('[data-tab="finale"]').click();
@@ -41,7 +52,7 @@ module.exports = async function checkFinale({ page, source, app, output }) {
 	assert.equal(await page.locator('[name="html"]').inputValue(), html);
 	assert.equal(await page.locator('[name="css"]').inputValue(), css);
 	assert.equal(await page.locator('#finale-preview-panel iframe').getAttribute('sandbox'), '');
-	assert.equal(await frame.locator('.thanks__title').evaluate(el => getComputedStyle(el).color), 'rgb(255, 223, 128)');
+	assert.equal(await readPreview(frame.locator('.thanks__title'), el => getComputedStyle(el).color), 'rgb(255, 223, 128)');
 	await page.locator('#finale-show').click();
 	await source.frameLocator('#finale iframe').locator('.thanks__title').waitFor();
 	await source.waitForTimeout(800);
@@ -57,7 +68,7 @@ module.exports = async function checkFinale({ page, source, app, output }) {
 	await page.locator('[name="css"]').fill(css + '</style><script>window.executed=true</script>');
 	await frame.locator('.thanks__title').waitFor();
 	await page.waitForTimeout(400);
-	assert.equal(await frame.locator('body').evaluate(() => window.executed === true || typeof window.desk !== 'undefined'), false);
+	assert.equal(await readPreview(frame.locator('body'), () => window.executed === true || typeof window.desk !== 'undefined'), false);
 	assert.equal(await page.evaluate(() => window.pwned === true), false);
 	await page.locator('[name="html"]').fill(html);
 	await page.locator('[name="css"]').fill(css);
