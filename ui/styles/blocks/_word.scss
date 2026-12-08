@@ -1,0 +1,28 @@
+@use "../variables" as *;
+.b-word {
+	display: inline-flex;
+	align-self: flex-start;
+	border: 0;
+	border-radius: 4px;
+	padding: 4px 6px;
+	margin: -4px -6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+	&:hover {
+		background: #ffffff12;
+	}
+	&:active,
+	&:focus-visible {
+		outline: 2px solid $accent;
+		outline-offset: 2px;
+	}
+	&--featured {
+		font-size: 27px;
+		font-weight: 700;
+		color: #efc481;
+	}
+}

@@ -5,10 +5,13 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta
 			http-equiv="Content-Security-Policy"
-			content="default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'"
+			content="default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src about:"
 		/>
 		<title>Stats Desk</title>
 		<link rel="stylesheet" href="style.css" />
+		<link rel="stylesheet" href="../overlay/streaks.css" />
+		<link rel="stylesheet" href="../overlay/arcade.css" />
+		<link rel="stylesheet" href="../overlay/finale.css" />
 	</head>
 	<body class="app">
 		<header class="b-titlebar">
@@ -17,20 +20,34 @@
 			<span class="b-titlebar__version" id="version"></span>
 			<div class="b-titlebar__status" id="connection"></div>
 			<div class="b-titlebar__buttons">
-				<button class="b-icon" data-window="windowTray" title="Свернуть в трей" aria-label="Свернуть в трей">
+				<button class="b-icon b-icon--window" data-window="windowTray" title="Свернуть в трей" aria-label="Свернуть в трей">
 					<i data-lucide="panel-bottom-close"></i>
 				</button>
-				<button class="b-icon" data-window="windowMinimize" title="Свернуть" aria-label="Свернуть">
+				<button class="b-icon b-icon--window" data-window="windowMinimize" title="Свернуть" aria-label="Свернуть">
 					<i data-lucide="minus"></i>
 				</button>
-				<button class="b-icon" data-window="windowMaximize" title="Развернуть" aria-label="Развернуть">
+				<button class="b-icon b-icon--window" data-window="windowMaximize" title="Развернуть" aria-label="Развернуть">
 					<i data-lucide="square"></i>
 				</button>
-				<button class="b-icon b-icon--close" data-window="windowClose" title="Закрыть" aria-label="Закрыть">
+				<button class="b-icon b-icon--window b-icon--close" data-window="windowClose" title="Закрыть" aria-label="Закрыть">
 					<i data-lucide="x"></i>
 				</button>
 			</div>
 		</header>
+		<div class="b-live-summary">
+			<button
+				class="b-live-summary__button"
+				id="live-summary"
+				type="button"
+				aria-pressed="false"
+				aria-describedby="live-summary-status"
+				disabled
+			>
+				<i data-lucide="monitor-play" aria-hidden="true"></i>
+				<span id="live-summary-label">Итоги текущего стрима</span>
+			</button>
+			<div class="b-live-summary__status" id="live-summary-status" role="status">Ожидание эфира</div>
+		</div>
 		<div class="l-app">
 			<aside class="b-sidebar">
 				<div class="b-sidebar__channel" id="channel">Канал не подключён</div>
@@ -82,6 +99,11 @@
 			</form>
 		</dialog>
 		<script src="vendor/lucide.js"></script>
+		<script src="roles.js"></script>
+		<script src="../overlay/streaks.js"></script>
+		<script src="streaks-editor.js"></script>
+		<script src="../overlay/finale.js"></script>
+		<script src="finale-editor.js"></script>
 		<script src="app.js"></script>
 	</body>
 </html>

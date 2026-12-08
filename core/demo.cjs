@@ -45,6 +45,14 @@ function seedDemo(engine, allowed) {
 			for (let n = 0; n < names.length; n++) {
 				const u = { id: String(200 + n), login: names[n].toLowerCase(), name: names[n] };
 				store.user(u, at);
+				engine.ingest("channel.chat.notification", {
+					broadcaster_user_id: owner.id,
+					chatter_user_id: u.id,
+					chatter_user_login: u.login,
+					chatter_user_name: u.name,
+					notice_type: "watch_streak",
+					watch_streak: { streak_count: 60 - n * 4 - s },
+				}, randomUUID(), at);
 				store.addCount(engine.current.sessionId, u.id, "messages", 23 + (11 - n) * 17 + s * 13);
 				store.addCount(engine.current.sessionId, u.id, "presence", 1800 + (11 - n) * 430);
 				for (let k = 0; k < 8 + n; k++)

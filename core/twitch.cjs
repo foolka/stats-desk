@@ -1,5 +1,6 @@
 const { loadSdk } = require("./twitch-auth.cjs");
 const { safeAvatar } = require("./engine.cjs");
+const { fetchFollowers } = require("./followers.cjs");
 const user = (u) => ({
 	id: u.userId || u.id,
 	login: u.userName || u.name,
@@ -32,6 +33,7 @@ class Twitch {
 		this.lastPoll = 0;
 		this.lastRoles = 0;
 		this.lastAvatars = 0;
+		this.lastFollowers = 0;
 		auth.on("authorized", () => {
 			this.stop();
 			if (!test) void this.tick();
@@ -53,6 +55,7 @@ class Twitch {
 		this.listener = null;
 		this.api = null;
 		this.engine.disconnect();
+		this.lastFollowers = 0;
 		this.lastPoll = 0;
 		this.lastRoles = 0;
 		this.subscriptions = {};
@@ -144,6 +147,7 @@ class Twitch {
 					this.subscriptions[type] = "pending";
 				};
 				add("channel.chat.message", "onChannelChatMessage", owner.id, owner.id);
+				add("channel.chat.notification", "onChannelChatNotification", owner.id, owner.id);
 				add("stream.online", "onStreamOnline", owner.id);
 				add("stream.offline", "onStreamOffline", owner.id);
 				add("channel.follow", "onChannelFollow", owner.id, owner.id);
@@ -198,6 +202,12 @@ class Twitch {
 					this.engine.store.log("Список чата недоступен; время не начислено");
 				}
 				this.lastChatters = Date.now();
+			}
+			if (Date.now() - this.lastFollowers >= 300000) {
+				try { await this.refreshFollowers(); }
+				catch { this.engine.store.log("Сверка фолловеров не завершена; отписки не начислены"); }
+				if (!current()) return;
+				this.lastFollowers = Date.now();
 			}
 			if (Date.now() - this.lastRoles > 300000) {
 				try {
@@ -258,6 +268,15 @@ class Twitch {
 			this.engine.syncRoles(role, rows.map(user), requestedAt);
 		}
 		this.lastRoles = Date.now();
+		this.changed();
+	}
+	// A partial or stale scan never changes follower membership.
+	async refreshFollowers() {
+		if (!this.api || !this.auth.saved) throw Error("Сначала подключите Twitch.");
+		const gen = this.generation, uid = this.auth.saved.user.id, api = this.api, started = Date.now();
+		const rows = await fetchFollowers(after => api.asUser(uid, ctx => ctx.channels.getChannelFollowers(uid, undefined, { limit: 100, after })));
+		if (gen !== this.generation || uid !== this.auth.saved?.user.id || api !== this.api) return;
+		this.engine.followers.snapshot(rows, started, Date.now());
 		this.changed();
 	}
 	async avatars() {

@@ -3,8 +3,11 @@ const BUILD = "__BUILD__",
 	client = Math.random().toString(36).slice(2);
 const preview = new URLSearchParams(location.search).get("preview") === "1";
 const board = document.getElementById("board"),
-	cards = document.getElementById("cards");
+	cards = document.getElementById("cards"),
+	finale = document.getElementById("finale");
 let output = null,
+	streakOutput = null,
+	streakStamp = "",
 	offset = 0,
 	stamp = "",
 	timer,
@@ -84,8 +87,20 @@ function makeCard(card) {
 	return el;
 }
 function render() {
+	const shade = document.getElementById("shade");
+	shade.hidden = !output;
+	shade.style.opacity = (output?.style.dimOpacity ?? 65) / 100;
+	const streakHost = document.getElementById("streaks");
+	streakHost.hidden = !streakOutput || Date.now() + offset >= streakOutput.expiresAt;
+	if (!streakHost.hidden && streakStamp !== streakOutput.id) {
+		StatsStreaks.render(streakHost, streakOutput.rows, streakOutput.style);
+		streakStamp = streakOutput.id;
+		pixels(streakHost);
+	}
+	if (streakHost.hidden) streakStamp = "";
 	if (!output) {
 		board.hidden = true;
+		finale.hidden = true;
 		cards.replaceChildren();
 		stamp = "";
 		return;
@@ -93,6 +108,16 @@ function render() {
 	const state = StatsTimeline.timeline(Date.now() + offset - output.startedAt, output.cards.length),
 		next = output.id + ":" + state.cycle;
 	board.hidden = !state.visible;
+	if (!state.finale) finale.hidden = true;
+	if (state.finale) {
+		if (stamp !== next) {
+			stamp = next;
+			cards.replaceChildren();
+			if (StatsFinale.render(finale, output.style.finale)) pixels(finale);
+		}
+		shade.hidden = finale.hidden;
+		return;
+	}
 	if (stamp !== next) {
 		stamp = next;
 		cards.replaceChildren(...output.cards.slice(state.page * 3, state.page * 3 + 3).map(makeCard));
@@ -107,6 +132,9 @@ function render() {
 					.padStart(2, "0"),
 		);
 		board.style.setProperty("--size", output.style.fontSize + "px");
+		const width = 1920 * (output.style.summaryWidth ?? 82) / 100;
+		board.style.width = width + "px";
+		board.style.left = (1920 - width) / 2 + "px";
 		for (const el of cards.querySelectorAll(".stat-card__name")) {
 			let size = output.style.fontSize;
 			while ((el.scrollHeight > 55 || el.scrollWidth > el.clientWidth) && size > 16)
@@ -139,11 +167,13 @@ async function poll() {
 		}
 		offset = data.now - Date.now();
 		output = data.output;
+		streakOutput = data.streaks;
 		failures = 0;
 		render();
 	} catch {
 		if (++failures >= 3) {
 			output = null;
+			streakOutput = null;
 			render();
 		}
 	} finally {

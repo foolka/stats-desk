@@ -67,7 +67,8 @@ class Store {
 				CREATE INDEX IF NOT EXISTS events_session ON events(session_id,type,at);
 				CREATE TABLE IF NOT EXISTS seen(id TEXT PRIMARY KEY,at INTEGER NOT NULL);
 				CREATE TABLE IF NOT EXISTS roles(user_id TEXT NOT NULL,role TEXT NOT NULL,active INTEGER NOT NULL,granted INTEGER,source TEXT NOT NULL,observed INTEGER NOT NULL,PRIMARY KEY(user_id,role));
-				CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,code TEXT NOT NULL,body TEXT NOT NULL);`);
+				CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,code TEXT NOT NULL,body TEXT NOT NULL);
+				CREATE TABLE IF NOT EXISTS streaks(user_id TEXT PRIMARY KEY,streak INTEGER NOT NULL,best INTEGER NOT NULL,observed INTEGER NOT NULL);`);
 			if (!exists)
 				this.transaction(() => {
 					this.setMeta("identity", randomUUID());
@@ -112,7 +113,11 @@ class Store {
 		return model.settings(this.meta("settings"));
 	}
 	saveSettings(input) {
-		const next = model.settings({ ...this.settings(), ...input });
+		const current = this.settings();
+		const next = model.settings({ ...current, ...input,
+			streaks: { ...current.streaks, ...input.streaks },
+			finale: require("../overlay/finale.js").merge(current.finale, input.finale),
+		});
 		this.setMeta("settings", next);
 		return next;
 	}

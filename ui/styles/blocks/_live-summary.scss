@@ -1,0 +1,73 @@
+@use "../variables" as *;
+@use "../mixins" as *;
+
+.b-live-summary {
+	display: flex;
+	align-items: center;
+	gap: 20px;
+	height: 80px;
+	padding: 12px 20px;
+	box-sizing: border-box;
+	border-bottom: 1px solid $line;
+	background: #20272b;
+
+	@media screen and (max-width: 650px) {
+		padding: 12px;
+	}
+
+	&__button {
+		@include control;
+		flex: 0 0 310px;
+		height: 54px;
+		font-size: 17px;
+		font-weight: 700;
+		background: $accent;
+		border-color: $accent;
+		color: #153229;
+
+		&:hover {
+			background: #a1ecd9;
+			color: #153229;
+		}
+
+		&:active {
+			background: #62c9b0;
+			color: #153229;
+		}
+
+		&--active {
+			background: #f3cc76;
+			border-color: #f3cc76;
+			color: #34280f;
+		}
+
+		&--active:hover {
+			background: #ffe0a1;
+			color: #34280f;
+		}
+
+		&--active:active {
+			background: #dcb865;
+			color: #34280f;
+		}
+
+		@media screen and (max-width: 650px) {
+			flex: 1 1 auto;
+			min-width: 0;
+			font-size: 16px;
+		}
+	}
+
+	&__status {
+		min-width: 0;
+		color: $muted;
+		font-size: 13px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		@media screen and (max-width: 650px) {
+			display: none;
+		}
+	}
+}

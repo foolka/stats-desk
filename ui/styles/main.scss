@@ -2,7 +2,9 @@
 @use "layout";
 @use "blocks/account";
 @use "blocks/actions";
+@use "blocks/attendance";
 @use "blocks/avatar";
+@use "blocks/block-order";
 @use "blocks/button";
 @use "blocks/cell-note";
 @use "blocks/check";
@@ -14,12 +16,15 @@
 @use "blocks/empty";
 @use "blocks/field";
 @use "blocks/filter";
+@use "blocks/finale-editor";
+@use "blocks/form-actions";
 @use "blocks/form-grid";
 @use "blocks/heading";
 @use "blocks/highlight";
 @use "blocks/highlights";
 @use "blocks/icon";
 @use "blocks/input";
+@use "blocks/live-summary";
 @use "blocks/login-code";
 @use "blocks/main";
 @use "blocks/metric";
@@ -31,9 +36,12 @@
 @use "blocks/path";
 @use "blocks/person";
 @use "blocks/ranking";
+@use "blocks/role-filter";
 @use "blocks/section";
+@use "blocks/select";
 @use "blocks/sidebar";
 @use "blocks/spaced";
+@use "blocks/streak-preview";
 @use "blocks/table";
 @use "blocks/table-wrap";
 @use "blocks/tag";
@@ -41,3 +49,5 @@
 @use "blocks/toast";
 @use "blocks/toolbar";
 @use "blocks/url";
+@use "blocks/vip-slots";
+@use "blocks/word";

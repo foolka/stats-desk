@@ -30,10 +30,15 @@
 		cursor: pointer;
 	}
 	&--select {
-		padding-right: 32px;
+		appearance: none;
+		padding-right: 44px;
+		cursor: pointer;
 	}
 	.b-toolbar & {
 		width: auto;
 		max-width: 100%;
+	}
+	.b-role-filter & {
+		font-size: 12px;
 	}
 }

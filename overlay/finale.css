@@ -1,0 +1,146 @@
+.finale {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	gap: 20px;
+	font-family: "Segoe UI", sans-serif;
+	letter-spacing: 0;
+	--arcade-pink: #ff48b0;
+	--arcade-cyan: #51f5e5;
+	--arcade-yellow: #eaff72;
+	z-index: 1;
+	box-sizing: border-box;
+	left: 260px;
+	top: 150px;
+	width: 1400px;
+	height: 780px;
+	padding: 40px 60px;
+	text-align: center;
+	color: #fff;
+	background: #15131ef5;
+	border: 3px solid var(--arcade-cyan);
+	border-radius: 8px;
+	box-shadow: -14px 14px 0 var(--arcade-pink), 14px -14px 0 var(--arcade-yellow), 0 20px 60px #00000070;
+}
+.finale[hidden] {
+	display: none;
+}
+.finale__stamp,
+.finale__title,
+.finale__subtitle,
+.finale__stickers,
+.finale__footer {
+	flex-shrink: 0;
+}
+.finale__stamp {
+	max-width: 100%;
+	box-sizing: border-box;
+	overflow-wrap: anywhere;
+	display: inline-block;
+	padding: 8px 24px;
+	font-size: 24px;
+	font-weight: 800;
+	color: #14151c;
+	background: var(--arcade-yellow);
+	transform: rotate(-3deg);
+}
+.finale__title {
+	margin: 0;
+	max-width: 100%;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	font-family: "Arial Black", "Segoe UI", sans-serif;
+	font-size: 132px;
+	line-height: 1.03;
+	font-weight: 900;
+	color: #fff8fc;
+	text-shadow: 6px 6px 0 var(--arcade-pink), -5px -4px 0 #1b918e;
+	transform: rotate(-2deg);
+}
+.finale__subtitle {
+	max-width: 100%;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	font-size: 32px;
+	line-height: 1.35;
+	color: #f1ebfa;
+}
+.finale__stickers {
+	display: flex;
+	width: 100%;
+	box-sizing: border-box;
+	justify-content: center;
+	gap: 24px;
+	margin: 4px 0;
+	max-width: 100%;
+	padding: 12px 10px;
+	list-style: none;
+}
+.finale__sticker {
+	min-width: 0;
+	max-width: 390px;
+	box-sizing: border-box;
+	overflow-wrap: anywhere;
+	padding: 14px 24px;
+	font-size: 28px;
+	font-weight: 900;
+	color: #14151c;
+	box-shadow: 5px 5px 0 #000;
+	animation: finale-bob 3.6s ease-in-out infinite alternate;
+
+	@media screen and (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
+}
+.finale__sticker--pink {
+	background: var(--arcade-pink);
+	--tilt: -5deg;
+}
+.finale__sticker--yellow {
+	background: var(--arcade-yellow);
+	--tilt: 3deg;
+	animation-delay: -1.2s;
+}
+.finale__sticker--cyan {
+	background: var(--arcade-cyan);
+	--tilt: -2deg;
+	animation-delay: -2.4s;
+}
+.finale__footer {
+	max-width: 100%;
+	white-space: pre-line;
+	overflow-wrap: anywhere;
+	font-size: 22px;
+	color: var(--arcade-cyan);
+}
+.finale--quiet {
+	box-shadow: 0 20px 60px #00000070;
+}
+.finale--quiet .finale__sticker {
+	animation: none;
+}
+.finale-custom {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+}
+.finale-custom[hidden] {
+	display: none;
+}
+.finale-custom__frame {
+	width: 100%;
+	height: 100%;
+	border: 0;
+	background: transparent;
+	pointer-events: none;
+}
+@keyframes finale-bob {
+	from {
+		transform: translateY(-3px) rotate(var(--tilt));
+	}
+	to {
+		transform: translateY(3px) rotate(var(--tilt));
+	}
+}

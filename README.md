@@ -1,6 +1,6 @@
 # Stats Desk
 
-Private Windows app for a Twitch broadcaster's local statistics and role management. No public release yet.
+Windows app for a Twitch broadcaster's local statistics and role management, with customizable OBS summaries. Free public release under GPL-2.0-or-later.
 
 ## Start
 
@@ -26,9 +26,13 @@ Current VIP and moderator lists, explicit grants/removals, and a local change jo
 
 Role actions require the broadcaster's authorization. The app does not automatically remove another role to work around Twitch restrictions. Moderators cannot also be VIPs; VIP capacity and Twitch rate limits still apply.
 
+The Roles tab counts occupied VIP slots from the full current role list, independently of filters. Set the total capacity manually to see remaining slots: Twitch's API does not provide the channel's capacity. An unknown capacity stays blank, zero stays zero, and the last complete synchronization date is shown. This manual value does not override Twitch's actual grant restrictions.
+
 ## OBS
 
-Three cards per page. Cards enter at 0, 3 and 6 seconds. All three remain until second 11, dissolve over half a second, then the source stays blank for five seconds. Pages repeat until hidden. Pixel-mask entrance and faster fine-pixel exit include blur. Reduced-motion preference removes transition animation.
+Three cards per page. Cards enter at 0, 3 and 6 seconds, stay together for five seconds, then the next page starts without an extra blank pause. Empty gift, follower and raid blocks are skipped. Choose the block order in the app. After the final page, the editable thank-you screen stays visible until hidden. Pixel-mask entrance and faster fine-pixel exit include blur. Reduced-motion preference removes transition animation.
+
+The top button shows or hides summaries for the current stream. A separate customizable streak panel shows the latest Twitch milestones shared by viewers; it is not a complete Twitch watch-history leaderboard. Follower snapshots record confirmed unfollows and returns; very brief changes between polls can be missed.
 
 The shown report is a snapshot taken when **Показать в OBS** is pressed. Press it again to refresh the report. Source version negotiation reloads old executing JavaScript after updates. Recovery can refresh this URL through OBS WebSocket; it cannot resurrect a browser OBS has deliberately unloaded without OBS cooperation.
 

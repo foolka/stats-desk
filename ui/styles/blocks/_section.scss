@@ -3,4 +3,7 @@
 	border-bottom: 1px solid $line;
 	padding: 0 0 24px;
 	margin-bottom: 24px;
+	&--following {
+		margin-top: 28px;
+	}
 }

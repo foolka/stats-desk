@@ -8,9 +8,20 @@
 }
 .board {
 	position: absolute;
-	width: 1800px;
-	left: 60px;
+	z-index: 1;
+	width: 1574.4px;
+	left: 172.8px;
 	top: 190px;
+}
+.overlay__shade {
+	position: fixed;
+	inset: 0;
+	z-index: 0;
+	pointer-events: none;
+	background: #000;
+}
+.overlay__shade[hidden] {
+	display: none;
 }
 .board[hidden] {
 	display: none;
@@ -25,7 +36,7 @@
 	font-size: 46px;
 	font-weight: 700;
 	margin-bottom: 38px;
-	max-width: 1600px;
+	max-width: 100%;
 	overflow-wrap: anywhere;
 }
 .board__cards {

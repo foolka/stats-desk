@@ -5,15 +5,23 @@
 		<meta name="viewport" content="width=device-width,initial-scale=1" />
 		<title>Stats Desk</title>
 		<link rel="stylesheet" href="/source.css" />
+		<link rel="stylesheet" href="/streaks.css" />
+		<link rel="stylesheet" href="/arcade.css" />
+		<link rel="stylesheet" href="/finale.css" />
 	</head>
 	<body class="overlay">
-		<main class="board" id="board" hidden>
+		<div class="overlay__shade" id="shade" hidden></div>
+		<main class="board arcade-frame" id="board" hidden>
 			<div class="board__eyebrow">STATS DESK</div>
 			<div class="board__heading" id="heading"></div>
 			<div class="board__cards" id="cards"></div>
 			<div class="board__page" id="page"></div>
 		</main>
+		<section class="finale arcade-frame" id="finale" hidden></section>
+		<aside class="streak-board" id="streaks" hidden></aside>
 		<script src="/timeline.js"></script>
+		<script src="/streaks.js"></script>
+		<script src="/finale.js"></script>
 		<script src="/source.js"></script>
 	</body>
 </html>

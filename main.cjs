@@ -82,6 +82,7 @@ function state(query = {}) {
 		demo: isolated,
 		settings: store.settings(),
 		report: engine.report(query),
+		streaks: engine.streaks(),
 		auth: auth.view(),
 		twitch: { status: twitch.status, subscriptions: twitch.subscriptions },
 		source: overlay.view(),
@@ -122,7 +123,7 @@ async function start() {
 		store.backup();
 		store.setMeta("lastBackupDay", new Date().toISOString().slice(0, 10));
 	}
-	engine = new Engine(store, { changed });
+	engine = new Engine(store, { changed, chat: (event) => overlay?.command(event) });
 	if (isolated) require("./core/demo.cjs").seedDemo(engine, true);
 	overlay = new Overlay({ store, engine, port: isolated ? 0 : undefined });
 	await overlay.start();
@@ -182,6 +183,7 @@ async function start() {
 				throw Error("Сначала выйдите из Twitch.");
 			const old = store.settings(),
 				next = store.saveSettings(v);
+			if (old.excluded !== next.excluded) engine.resetPresence();
 			if (old.collect !== next.collect) {
 				twitch.stop();
 				if (next.collect) void twitch.tick();
@@ -204,8 +206,13 @@ async function start() {
 		refreshRoles: () => twitch.refreshRoles(),
 		changeRole: (v) => twitch.changeRole(v),
 		roleDate: (v) => engine.manualRoleDate(v),
+		ignoreWord: (word) => engine.ignoreWord(word),
 		showOverlay: (q) => overlay.show(q),
+		toggleLiveSummary: () => overlay.toggleLiveSummary(),
+		showFinale: () => overlay.showFinale(),
 		hideOverlay: () => overlay.hide(),
+		showStreaks: () => overlay.showStreaks(),
+		hideStreaks: () => overlay.hideStreaks(),
 		copyUrl: () => clipboard.writeText(overlay.url()),
 		preview: () => shell.openExternal(overlay.url().replace("/overlay#", "/overlay?preview=1#")),
 		obsAuto: (enabled) => {
@@ -287,7 +294,7 @@ async function start() {
 		]),
 	);
 	await win.loadURL(editorUrl);
-	if (!process.argv.includes("--start-tray") || isolated) show();
+	if (!process.argv.includes("--start-tray")) show();
 	if (!isolated) {
 		recovery.start();
 		auth.resume();

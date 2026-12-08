@@ -1,0 +1,20 @@
+.b-select {
+	position: relative;
+	display: block;
+	min-width: 0;
+	width: 100%;
+	.b-toolbar & {
+		width: auto;
+		max-width: 100%;
+	}
+	&__chevron {
+		position: absolute;
+		right: 14px;
+		top: 50%;
+		width: 16px;
+		height: 16px;
+		transform: translateY(-50%);
+		pointer-events: none;
+		color: #b5c4c5;
+	}
+}

@@ -29,7 +29,11 @@
 	}
 	&__buttons {
 		display: flex;
+		align-items: center;
 		align-self: stretch;
+		gap: 4px;
+		padding: 0 8px;
+		flex-shrink: 0;
 		-webkit-app-region: no-drag;
 	}
 	@media screen and (max-width: 750px) {

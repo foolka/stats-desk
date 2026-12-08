@@ -17,9 +17,12 @@ const sections = [
 	["words", "Слова и смайлики", "messages-square"],
 	["raids", "Рейды", "arrow-left-right"],
 	["followers", "Фолловеры", "user-plus"],
+	["unfollows", "Отписки и возвраты", "user-minus"],
 	["gifts", "Подарки", "gift"],
+	["streaks", "Стрики", "flame"],
 	["roles", "Роли", "shield-check"],
 	["overlay", "Оверлей OBS", "monitor"],
+	["finale", "Экран «Спасибо»", "party-popper"],
 	["connect", "Подключение", "plug"],
 	["settings", "Настройки", "settings"],
 	["history", "Журнал", "history"],
@@ -31,7 +34,6 @@ const blockNames = {
 	words: "Популярные слова",
 	emotes: "Топ-5 смайликов",
 	raidsIn: "Входящие рейды",
-	raidsOut: "Исходящие рейды",
 	followers: "Новые фолловеры",
 	gifts: "Подаренные подписки",
 };
@@ -40,14 +42,17 @@ let state,
 	search = "",
 	sort = "messages",
 	roleFilter = "",
+	followSearch = "",
+	roleColumns = StatsRoles.defaults(),
 	onlineOnly = false,
 	page = 0,
 	pending = false,
 	dirty = false,
+	liveSummaryBusy = false,
 	toastTimer,
 	pinState = "";
 const count = (n) => Number(n || 0).toLocaleString("ru"),
-	date = (n) =>
+	date = (n, seconds = false) =>
 		n
 			? new Date(n).toLocaleString("ru", {
 					day: "2-digit",
@@ -55,11 +60,30 @@ const count = (n) => Number(n || 0).toLocaleString("ru"),
 					year: "numeric",
 					hour: "2-digit",
 					minute: "2-digit",
+					...(seconds ? { second: "2-digit", hour12: false } : {}),
 				})
 			: "Неизвестно";
 const duration = (n) =>
 	`${Math.floor(n / 3600)} ч ${Math.floor((n % 3600) / 60)} мин`;
 const icon = (name) => `<i data-lucide="${name}"></i>`;
+// Keep enabled blocks and their display order independent.
+function summaryBlocks(s) {
+	return `<section class="b-section">
+		<h2 class="b-heading">Блоки статистики</h2>
+		<ol class="b-block-order" id="block-order">
+			${s.blockOrder.map((key, index) => `
+				<li class="b-block-order__item" data-block-key="${key}">
+					<span class="b-block-order__number">${index + 1}</span>
+					<label class="b-check b-block-order__choice">
+						<input class="b-check__input" type="checkbox" name="block" value="${key}" ${s.blocks.includes(key) ? "checked" : ""}>
+						${blockNames[key]}
+					</label>
+					<button class="b-icon" type="button" data-block-move="-1" title="Поднять: ${blockNames[key]}" aria-label="Поднять: ${blockNames[key]}" ${index === 0 ? "disabled" : ""}>${icon("arrow-up")}</button>
+					<button class="b-icon" type="button" data-block-move="1" title="Опустить: ${blockNames[key]}" aria-label="Опустить: ${blockNames[key]}" ${index === s.blockOrder.length - 1 ? "disabled" : ""}>${icon("arrow-down")}</button>
+				</li>`).join("")}
+		</ol>
+	</section>`;
+}
 // Only official avatar URLs are rendered; all names and event text are escaped.
 function avatar(u) {
 	return /^https:\/\/static-cdn\.jtvnw\.net\//i.test(u.avatar || "")
@@ -67,9 +91,35 @@ function avatar(u) {
 		: `<span class="b-avatar b-avatar--fallback">${esc((u.name || u.login || "?").slice(0, 2).toUpperCase())}</span>`;
 }
 function person(u) {
-	return `<span class="b-person">${avatar(u)}<span class="b-person__text"><strong class="b-person__name">${esc(u.name || u.login)}</strong><span class="b-person__login">${esc(u.login || "")}</span></span></span>`;
+	const content = `${avatar(u)}<span class="b-person__text"><strong class="b-person__name">${esc(u.name || u.login)}</strong><span class="b-person__login">${esc(u.login || "")}</span></span>`;
+	return u.login &&
+		/^[a-z0-9_]{1,25}$/i.test(u.login) &&
+		(u.user_id || u.id) !== "anonymous"
+		? `<button class="b-person b-person--button" data-viewer-vip="${esc(u.login)}" data-viewer-id="${esc(u.user_id || u.id)}" title="VIP: @${esc(u.login)}">${content}</button>`
+		: `<span class="b-person">${content}</span>`;
+}
+// The same action is available in the word table and the overview highlight.
+function wordButton(word, featured = false) {
+	return `
+		<button
+			class="b-word${featured ? " b-word--featured" : ""}"
+			data-ignore-word="${esc(word.term)}"
+			title="В игнор-лист: ${esc(word.label)}"
+		>${esc(word.label)}</button>`;
 }
 function icons() {
+	// Use a shared inset Lucide arrow without changing native select behavior.
+	document.querySelectorAll("select.b-input--select").forEach((select) => {
+		if (select.parentElement.classList.contains("b-select")) return;
+		const wrapper = document.createElement("span");
+		wrapper.className = "b-select";
+		select.before(wrapper);
+		wrapper.append(select);
+		wrapper.insertAdjacentHTML(
+			"beforeend",
+			'<i class="b-select__chevron" data-lucide="chevron-down" aria-hidden="true"></i>',
+		);
+	});
 	lucide.createIcons();
 }
 function notify(text, error = false) {
@@ -104,10 +154,74 @@ async function action(name, input, message) {
 function empty(text = "За выбранный период пока нет данных") {
 	return `<div class="b-empty">${icon("chart-no-axes-column")}<span>${esc(text)}</span></div>`;
 }
-function table(head, rows) {
-	return rows.length
-		? `<div class="b-table-wrap"><table class="b-table"><thead class="b-table__head"><tr class="b-table__tr">${head.map((h) => `<th class="b-table__th">${h}</th>`).join("")}</tr></thead><tbody class="b-table__body">${rows.map((r) => `<tr class="b-table__tr">${r.map((c) => `<td class="b-table__td">${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
-		: empty();
+// VIP capacity is supplied by the broadcaster, never inferred from attendance.
+function vipSlotsPanel(slots) {
+	const total = slots.capacity;
+	const value = slots.checkedAt ? `Занято ${count(slots.used)}${total === null ? "" : ` из ${count(total)}`}` : `Известно VIP: ${count(slots.used)}`;
+	const free = slots.checkedAt && total !== null ? slots.used > total ? "Лимит меньше занятого: проверьте указанное число." : `Свободно: ${count(total - slots.used)}` : total === null ? "Общий лимит не указан" : "Список ещё не сверен с Twitch";
+	return `<form class="b-vip-slots" id="vip-slots-form">
+		<div class="b-vip-slots__summary"><strong class="b-vip-slots__value" id="vip-slots-value">VIP · ${value}</strong><span class="b-muted">${free}</span><span class="b-muted">${slots.checkedAt ? `Сверено с Twitch: ${date(slots.checkedAt)}` : "Нажмите «Сверить с Twitch» для полного списка."}</span></div>
+		<label class="b-vip-slots__field" for="vip-capacity">Всего мест VIP · вручную<input class="b-input" id="vip-capacity" type="number" min="0" max="1000" step="1" value="${total ?? ""}" placeholder="Не указано"></label>
+		<button class="b-icon" type="submit" title="Сохранить лимит VIP" aria-label="Сохранить лимит VIP">${icon("save")}</button>
+	</form>`;
+}
+function table(head, rows, filters = [], rowClasses = []) {
+	if (!rows.length && !filters.length) return empty();
+	return `
+		<div class="b-table-wrap">
+			<table class="b-table">
+				<thead class="b-table__head">
+					<tr class="b-table__tr">
+						${head.map((h) => `<th class="b-table__th" scope="col">${h}</th>`).join("\n")}
+					</tr>
+					${filters.length ? `<tr class="b-table__tr">${filters.map((f) => `<td class="b-table__td b-table__td--filter">${f}</td>`).join("\n")}</tr>` : ""}
+				</thead>
+				<tbody class="b-table__body">
+					${rows.length ? rows.map((r, i) => `<tr class="b-table__tr${rowClasses[i] ? " " + esc(rowClasses[i]) : ""}">${r.map((c) => `<td class="b-table__td">${c}</td>`).join("\n")}</tr>`).join("\n") : `<tr class="b-table__tr"><td class="b-table__td" colspan="${head.length}">${empty("Нет ролей с такими фильтрами")}</td></tr>`}
+				</tbody>
+			</table>
+		</div>`;
+}
+// Each data column has its own filter; actions only reset the local view.
+function rolesTable(rows) {
+	const header = (key, label) =>
+		`<button class="b-table__sort" data-role-sort="${key}" aria-label="Сортировать: ${label}">${label}${icon(roleColumns.sort === key ? (roleColumns.direction === "asc" ? "arrow-up" : "arrow-down") : "arrow-up-down")}</button>`;
+	return table(
+		[
+			header("login", "Пользователь"),
+			header("role", "Роль"),
+			header("days", "Срок"),
+			header("granted", "Дата выдачи"),
+			"",
+		],
+		StatsRoles.select(rows, roleColumns, state.now).map((u) => [
+			person(u),
+			`<span class="b-tag ${u.role === "vip" ? "b-tag--pink" : ""}">${u.role === "vip" ? "VIP" : "Модератор"}</span>`,
+			u.granted === null ? "Неизвестно" : `${StatsRoles.age(u, state.now)} дн.`,
+			u.granted === null
+				? "Неизвестно"
+				: date(u.granted) +
+					`<span class="b-cell-note">${u.source === "manual" ? "Указано вручную" : u.source === "app" ? "Через приложение" : "Событие Twitch"}</span>`,
+			`<div class="b-actions"><button class="b-icon" data-role-days="${esc(u.user_id)}" data-role="${u.role}" title="Указать срок вручную">${icon("calendar-days")}</button><button class="b-icon b-icon--danger" data-role-remove="${esc(u.login)}" data-role="${u.role}" title="Снять роль">${icon("user-minus")}</button></div>`,
+		]),
+		[
+			`<div class="b-role-filter"><input class="b-input" id="roles-search" data-role-filter="search" placeholder="Ник или имя" aria-label="Фильтр по пользователю"></div>`,
+			`<div class="b-role-filter"><select class="b-input b-input--select" id="roles-kind" data-role-filter="role" aria-label="Фильтр по роли"><option value="">Все роли</option><option value="vip">VIP</option><option value="moderator">Модератор</option></select></div>`,
+			`<div class="b-role-filter">
+				<div class="b-role-filter__range">
+					<input class="b-input" id="roles-min-days" data-role-filter="minDays" type="number" min="0" placeholder="От" aria-label="Срок от, дней">
+					<input class="b-input" id="roles-max-days" data-role-filter="maxDays" type="number" min="0" placeholder="До" aria-label="Срок до, дней">
+				</div>
+				<select class="b-input b-input--select" id="roles-known" data-role-filter="known" aria-label="Известность срока"><option value="">Любой срок</option><option value="known">Известен</option><option value="unknown">Неизвестен</option></select>
+			</div>`,
+			`<div class="b-role-filter b-role-filter--dates">
+				<input class="b-input" id="roles-from" data-role-filter="from" type="date" aria-label="Дата выдачи с">
+				<input class="b-input" id="roles-to" data-role-filter="to" type="date" aria-label="Дата выдачи по">
+				<select class="b-input b-input--select" id="roles-source" data-role-filter="source" aria-label="Источник даты"><option value="">Все источники</option><option value="manual">Вручную</option><option value="event">Twitch</option><option value="app">Приложение</option><option value="snapshot">Дата неизвестна</option></select>
+			</div>`,
+			`<button class="b-icon" id="roles-reset" title="Сбросить фильтры ролей" aria-label="Сбросить фильтры ролей">${icon("filter-x")}</button>`,
+		],
+	);
 }
 function list(title, items, metric, unit = "") {
 	return `<section class="b-ranking"><h2 class="b-heading">${title}</h2>${
@@ -122,13 +236,48 @@ function list(title, items, metric, unit = "") {
 			: empty()
 	}</section>`;
 }
+// The fixed control stays in sync even while an editor holds unsaved changes.
+function updateLiveSummary() {
+	if (!state) return;
+	const visible = state.source.visible,
+		current = state.report.current,
+		button = $("live-summary");
+	button.disabled = liveSummaryBusy || (!visible && !current);
+	button.setAttribute("aria-pressed", String(visible));
+	button.setAttribute("aria-busy", String(liveSummaryBusy));
+	button.classList.toggle("b-live-summary__button--active", visible);
+	$("live-summary-label").textContent = visible ? "Скрыть итоги" : "Итоги текущего стрима";
+	button.title = visible ? "Скрыть итоги и экран Спасибо" : current ? "Показать текущий эфир в OBS" : "Текущий эфир не обнаружен";
+	$("live-summary-status").textContent = visible
+		? state.source.obsClients ? "Итоги включены · OBS подключён" : "Итоги включены · OBS ожидает подключения"
+		: current
+			? state.report.sessions.find((s) => s.id === current.sessionId)?.title || "Идёт эфир"
+			: state.settings.collect ? "Текущий эфир не обнаружен" : "Сбор статистики приостановлен";
+}
+// Do not save or rerender form drafts when starting or stopping the live summary.
+async function toggleLiveSummary() {
+	if (liveSummaryBusy) return;
+	liveSummaryBusy = true;
+	updateLiveSummary();
+	try {
+		state.source = await call("toggleLiveSummary");
+		notify(state.source.visible ? "Итоги текущего стрима отправлены в OBS" : "Итоги скрыты");
+		await refresh();
+	} catch (e) {
+		notify(e.message, true);
+	} finally {
+		liveSummaryBusy = false;
+		updateLiveSummary();
+	}
+}
 async function refresh(force = false) {
 	if (pending) return;
 	pending = true;
 	try {
 		state = await call("state", query());
+		updateLiveSummary();
 		$("version").textContent =
-			(state.demo ? "DEMO" : "PRIVATE") + " " + state.version;
+			(state.demo ? "DEMO " : "") + state.version;
 		$("connection").textContent =
 			state.twitch.status +
 			" · OBS " +
@@ -150,7 +299,7 @@ async function refresh(force = false) {
 				: "Сбор приостановлен";
 		const selected = $("session").value,
 			options =
-				'<option value="all">Всё время наблюдения</option>' +
+				`<option value="all">${$("from").value || $("to").value ? "Диапазон дат" : "Всё время наблюдения"}</option>` +
 				state.report.sessions
 					.map(
 						(s) =>
@@ -184,7 +333,7 @@ function render() {
 	const r = state.report,
 		s = state.settings;
 	$("title").textContent = sections.find((x) => x[0] === tab)[1];
-	$("filters").hidden = ["roles", "connect", "settings", "history"].includes(
+	$("filters").hidden = ["roles", "streaks", "connect", "settings", "history"].includes(
 		tab,
 	);
 	document
@@ -200,13 +349,13 @@ function render() {
 		];
 		html = `<div class="b-metrics">${metrics.map(([i, l, v]) => `<div class="b-metric"><div class="b-metric__label">${icon(i)}${l}</div><strong class="b-metric__value">${v}</strong></div>`).join("")}</div><div class="b-columns">${list(
 			"Самые разговорчивые",
-			[...r.users].sort((a, b) => b.messages - a.messages),
+			[...r.users].filter((u) => u.messages > 0).sort((a, b) => b.messages - a.messages),
 			(u) => count(u.messages),
 		)}${list(
 			"Время в чате",
-			[...r.users].sort((a, b) => b.presence - a.presence),
+			[...r.users].filter((u) => u.presence > 0).sort((a, b) => b.presence - a.presence),
 			(u) => duration(u.presence),
-		)}</div><div class="b-highlights"><section class="b-highlight"><span class="b-muted">Слово периода</span><strong class="b-highlight__word">${esc(r.words[0]?.label || "Пока нет")}</strong><span>${r.words[0] ? count(r.words[0].count) + " упоминаний" : ""}</span></section><section class="b-highlight"><span class="b-muted">Топ смайликов</span><div class="b-emotes">${r.emotes.map((e) => `<span class="b-emotes__item">${e.image ? `<img class="b-emotes__image" src="${esc(e.image)}" alt="${esc(e.label)}">` : `<strong>${esc(e.label)}</strong>`}<small>${count(e.count)}</small></span>`).join("") || "Пока нет"}</div></section></div>`;
+		)}</div><div class="b-highlights"><section class="b-highlight"><span class="b-muted">Слово периода</span>${r.words[0] ? wordButton(r.words[0], true) : '<strong class="b-highlight__word">Пока нет</strong>'}<span>${r.words[0] ? count(r.words[0].count) + " упоминаний" : ""}</span></section><section class="b-highlight"><span class="b-muted">Топ смайликов</span><div class="b-emotes">${r.emotes.map((e) => `<span class="b-emotes__item">${e.image ? `<img class="b-emotes__image" src="${esc(e.image)}" alt="${esc(e.label)}">` : `<strong>${esc(e.label)}</strong>`}<small>${count(e.count)}</small></span>`).join("") || "Пока нет"}</div></section></div>`;
 	} else if (tab === "users") {
 		let users = r.users.filter(
 			(u) =>
@@ -223,8 +372,18 @@ function render() {
 				: b[sort] - a[sort] || a.login.localeCompare(b.login),
 		);
 		page = Math.min(page, Math.max(0, Math.ceil(users.length / 100) - 1));
+		const visibleUsers = users.slice(page * 100, page * 100 + 100);
+		const attendanceLabel = r.sessionSeconds !== null ? "Эфир" :
+			$("from").value || $("to").value ? "Эфиры за период" : "Эфиры за всё время";
 		html =
 			`<div class="b-toolbar"><input class="b-input b-input--search" id="search" placeholder="Найти зрителя" value="${esc(search)}"><select class="b-input b-input--select" id="sort"><option value="messages">По сообщениям</option><option value="presence">По времени в чате</option><option value="gifts">По подаркам</option><option value="login">По нику</option></select><select class="b-input b-input--select" id="role-filter"><option value="">Все роли</option><option value="vip">VIP</option><option value="moderator">Модераторы</option></select><label class="b-check"><input class="b-check__input" type="checkbox" id="online-only" ${onlineOnly ? "checked" : ""}>В чате сейчас</label></div>` +
+			(r.periodSeconds > 0 ? `
+				<div class="b-attendance">
+					<span>${attendanceLabel}: ${duration(r.periodSeconds)}</span>
+					<span class="b-attendance__band b-attendance__band--low">Менее 30%</span>
+					<span class="b-attendance__band b-attendance__band--medium">30–60%</span>
+					<span class="b-attendance__band b-attendance__band--high">От 60%</span>
+				</div>` : "") +
 			table(
 				[
 					"Зритель",
@@ -234,27 +393,27 @@ function render() {
 					"Роли",
 					"Последнее наблюдение",
 				],
-				users
-					.slice(page * 100, page * 100 + 100)
-					.map((u) => [
-						person(u) + (u.online ? '<span class="b-tag">В чате</span>' : ""),
-						count(u.messages),
-						duration(u.presence),
-						count(u.gifts),
-						u.roles
-							.map(
-								(k) =>
-									`<span class="b-tag">${k === "vip" ? "VIP" : "Модератор"}</span>`,
-							)
-							.join(""),
-						date(u.last_seen),
-					]),
+				visibleUsers.map((u) => [
+					person(u) + (u.online ? '<span class="b-tag">В чате</span>' : ""),
+					count(u.messages),
+					duration(u.presence) + (u.attendance ? `<span class="b-cell-note">${u.attendance.percent}% ${r.sessionSeconds === null ? "времени эфиров" : "эфира"}</span>` : ""),
+					count(u.gifts),
+					u.roles
+						.map(
+							(k) =>
+								`<span class="b-tag">${k === "vip" ? "VIP" : "Модератор"}</span>`,
+						)
+						.join(""),
+					date(u.last_seen),
+				]),
+				[],
+				visibleUsers.map((u) => u.attendance ? "b-table__tr--" + u.attendance.band : ""),
 			) +
 			`<div class="b-pager"><button class="b-icon" id="prev-page" title="Предыдущая страница">${icon("chevron-left")}</button><span>${page + 1} / ${Math.max(1, Math.ceil(users.length / 100))} · ${users.length} зрителей</span><button class="b-icon" id="next-page" title="Следующая страница">${icon("chevron-right")}</button></div>`;
 	} else if (tab === "words") {
 		html = `<div class="b-columns"><section><h2 class="b-heading">Популярные слова</h2>${table(
 			["Слово", "Упоминаний"],
-			r.words.map((w) => [esc(w.label), count(w.count)]),
+			r.words.map((w) => [wordButton(w), count(w.count)]),
 		)}</section><section><h2 class="b-heading">Топ-5 смайликов</h2>${table(
 			["Смайлик", "Использований"],
 			r.emotes.map((e) => [
@@ -269,17 +428,36 @@ function render() {
 		)}</section><section><h2 class="b-heading">К кому рейдили мы</h2>${table(
 			["Канал", "Рейдов", "Отправлено зрителей"],
 			r.raidsOut.map((u) => [person(u), count(u.times), count(u.viewers)]),
-		)}</section></div>`;
+		)}</section></div>
+			<section class="b-section b-section--following" id="raid-history">
+				<h2 class="b-heading">Входящие рейды · время ПК</h2>
+				${table(
+					["Когда", "Канал", "Привели зрителей"],
+					r.raidsInHistory.map((u) => [
+						`<time datetime="${new Date(u.at).toISOString()}">${esc(date(u.at, true))}</time>`,
+						person(u),
+						count(u.amount),
+					]),
+				)}
+			</section>`;
 	} else if (tab === "followers") {
 		html = table(
 			["Новый фолловер", "Дата"],
 			r.followers.map((u) => [person(u), date(u.at)]),
 		);
+	} else if (tab === "unfollows") {
+		const names = { follow: "Подписался", unfollow: "Отписался", refollow: "Подписался снова" };
+		html = `<div class="b-toolbar"><input class="b-input b-input--search" id="follow-search" placeholder="Найти зрителя" value="${esc(followSearch)}" aria-label="Найти зрителя в истории отписок"></div>
+			<div class="b-muted">Последняя сверка: ${esc(date(r.followerSnapshotAt))}. Проверка раз в 5 минут. Точное время отписки Twitch не сообщает; указан промежуток обнаружения. Мгновенные уходы и возвраты могут быть пропущены.</div>` +
+			table(["Зритель", "Событие", "Когда", "Замечено", "Сейчас"], (r.followerChanges || []).filter(u => !followSearch || `${u.login} ${u.name}`.toLowerCase().includes(followSearch.toLowerCase())).map(u => [
+				person(u), esc(names[u.kind]), u.exact ? esc(date(u.at)) : u.since ? `${esc(date(u.since))} — ${esc(date(u.at))}` : `Замечено: ${esc(date(u.at))}`,
+				esc(date(u.detected)), u.active ? "Подписан" : "Не подписан",
+			]));
 	} else if (tab === "gifts") {
 		html =
 			list(
 				"Кто подарил больше",
-				[...r.users].filter((u) => u.gifts).sort((a, b) => b.gifts - a.gifts),
+				[...r.gifters].sort((a, b) => b.gifts - a.gifts),
 				(u) => count(u.gifts),
 			) +
 			`<h2 class="b-heading">История подарков</h2>` +
@@ -287,35 +465,54 @@ function render() {
 				["От кого", "Подписок", "Дата"],
 				r.gifts.map((u) => [person(u), count(u.amount), date(u.at)]),
 			);
+	} else if (tab === "streaks") {
+		html = StreaksEditor.markup(state, { esc, icon, table, person, date, count });
+	} else if (tab === "finale") {
+		html = FinaleEditor.markup(state, { esc, icon });
 	} else if (tab === "roles") {
 		html =
+			vipSlotsPanel(r.vipSlots) +
 			`<div class="b-toolbar"><button class="b-button b-button--primary" id="grant-role">${icon("user-plus")}Выдать роль</button><button class="b-button" id="sync-roles">${icon("refresh-cw")}Сверить с Twitch</button><span class="b-muted">Старые даты неизвестны, пока вы не укажете их вручную.</span></div>` +
-			table(
-				["Пользователь", "Роль", "Срок", "Дата выдачи", ""],
-				r.roles.map((u) => [
-					person(u),
-					`<span class="b-tag ${u.role === "vip" ? "b-tag--pink" : ""}">${u.role === "vip" ? "VIP" : "Модератор"}</span>`,
-					u.granted === null
-						? "Неизвестно"
-						: `${Math.max(0, Math.floor((state.now - u.granted) / 86400000))} дн.`,
-					u.granted === null
-						? "Неизвестно"
-						: date(u.granted) +
-							`<span class="b-cell-note">${u.source === "manual" ? "Указано вручную" : u.source === "app" ? "Через приложение" : "Событие Twitch"}</span>`,
-					`<div class="b-actions"><button class="b-icon" data-role-days="${esc(u.user_id)}" data-role="${u.role}" title="Указать срок вручную">${icon("calendar-days")}</button><button class="b-icon b-icon--danger" data-role-remove="${esc(u.login)}" data-role="${u.role}" title="Снять роль">${icon("user-minus")}</button></div>`,
-				]),
-			);
+			rolesTable(r.roles);
 	} else if (tab === "overlay") {
-		html = `<div class="b-toolbar"><button class="b-button b-button--primary" id="show-overlay">${icon("play")}Показать в OBS</button><button class="b-button" id="hide-overlay">${icon("square")}Скрыть</button><span class="b-tag">${state.source.visible ? "Показ включён" : "Скрыт"}</span></div><section class="b-section"><h2 class="b-heading">Блоки статистики</h2><div class="b-checkbox-grid">${Object.entries(
-			blockNames,
-		)
-			.map(
-				([k, label]) =>
-					`<label class="b-check"><input class="b-check__input" type="checkbox" name="block" value="${k}" ${s.blocks.includes(k) ? "checked" : ""}>${label}</label>`,
-			)
-			.join(
-				"",
-			)}</div></section><form id="overlay-form" class="b-section"><h2 class="b-heading">Оформление</h2><div class="b-form-grid"><label class="b-field">Акцент<input class="b-input b-input--color" type="color" name="accent" value="${s.accent}"></label><label class="b-field">Фон блока<input class="b-input b-input--color" type="color" name="background" value="${s.background}"></label><label class="b-field">Плотность фона, %<input class="b-input" type="number" name="opacity" min="0" max="100" value="${s.opacity}"></label><label class="b-field">Размер текста<input class="b-input" type="number" name="fontSize" min="20" max="48" value="${s.fontSize}"></label></div><button class="b-button" type="submit">${icon("save")}Сохранить оформление</button></form><section class="b-section"><h2 class="b-heading">Браузерный источник · 1920 × 1080</h2><div class="b-url"><input class="b-input" id="source-url" readonly value="${esc(state.source.url)}"><button class="b-icon" id="copy-url" title="Скопировать URL">${icon("copy")}</button><button class="b-icon" id="preview" title="Открыть предпросмотр">${icon("external-link")}</button></div><div class="b-muted b-spaced">${esc(state.recovery.status)}</div><div class="b-toolbar"><button class="b-button" id="obs-detect">${icon("plug")}Подключить OBS</button><label class="b-check"><input class="b-check__input" id="obs-auto" type="checkbox" ${state.recovery.enabled ? "checked" : ""}>Автозащита источника</label></div><details class="b-details"><summary class="b-details__summary">Подключение вручную</summary><form id="obs-form" class="b-form-grid"><label class="b-field">Порт<input class="b-input" type="number" name="port" min="1024" max="65535" value="4455"></label><label class="b-field">Пароль OBS WebSocket<input class="b-input" type="password" name="password" autocomplete="off"></label><button class="b-button" type="submit">Подключить</button></form></details></section>`;
+		html = `<div class="b-toolbar">
+			<button class="b-button b-button--primary" id="show-overlay">${icon("play")}Показать в OBS</button>
+			<button class="b-button" id="hide-overlay">${icon("square")}Скрыть</button>
+			<span class="b-tag">${state.source.visible ? "Показ включён" : "Скрыт"}</span>
+		</div>
+		${summaryBlocks(s)}
+		<form id="overlay-form" class="b-section">
+			<h2 class="b-heading">Оформление</h2>
+			<div class="b-form-grid">
+				<label class="b-field">Акцент<input class="b-input b-input--color" type="color" name="accent" value="${s.accent}"></label>
+				<label class="b-field">Фон блока<input class="b-input b-input--color" type="color" name="background" value="${s.background}"></label>
+				<label class="b-field">Плотность фона, %<input class="b-input" type="number" name="opacity" min="0" max="100" value="${s.opacity}"></label>
+				<label class="b-field">Размер текста<input class="b-input" type="number" name="fontSize" min="20" max="48" value="${s.fontSize}"></label>
+				<label class="b-field">Общая ширина блоков, %<input class="b-input" type="number" name="summaryWidth" min="55" max="94" value="${s.summaryWidth}" required></label>
+			</div>
+			<button class="b-button" type="submit">${icon("save")}Сохранить оформление и порядок</button>
+		</form>
+		<section class="b-section">
+			<h2 class="b-heading">Браузерный источник · 1920 × 1080</h2>
+			<div class="b-url">
+				<input class="b-input" id="source-url" readonly value="${esc(state.source.url)}">
+				<button class="b-icon" id="copy-url" title="Скопировать URL">${icon("copy")}</button>
+				<button class="b-icon" id="preview" title="Открыть предпросмотр">${icon("external-link")}</button>
+			</div>
+			<div class="b-muted b-spaced">${esc(state.recovery.status)}</div>
+			<div class="b-toolbar">
+				<button class="b-button" id="obs-detect">${icon("plug")}Подключить OBS</button>
+				<label class="b-check"><input class="b-check__input" id="obs-auto" type="checkbox" ${state.recovery.enabled ? "checked" : ""}>Автозащита источника</label>
+			</div>
+			<details class="b-details">
+				<summary class="b-details__summary">Подключение вручную</summary>
+				<form id="obs-form" class="b-form-grid">
+					<label class="b-field">Порт<input class="b-input" type="number" name="port" min="1024" max="65535" value="4455"></label>
+					<label class="b-field">Пароль OBS WebSocket<input class="b-input" type="password" name="password" autocomplete="off"></label>
+					<button class="b-button" type="submit">Подключить</button>
+				</form>
+			</details>
+		</section>`;
 	} else if (tab === "connect") {
 		const a = state.auth;
 		html = `<section class="b-section"><h2 class="b-heading">Twitch</h2><div class="b-account">${icon("twitch")}<strong>${esc(a.user ? "@" + a.user.login : "Вход владельцем канала")}</strong></div><div class="b-toolbar">${a.user ? '<button class="b-button" id="logout">Выйти из Twitch</button>' : '<button class="b-button b-button--primary" id="login">Войти через Twitch</button>'}</div>${a.pending ? `<div class="b-login-code">${esc(a.pending.code)}</div><button class="b-button b-button--primary" id="open-login">Открыть Twitch</button><button class="b-button" id="cancel-login">Отменить</button>` : ""}<div class="b-muted b-spaced">${esc(a.message)}</div></section><section class="b-section"><h2 class="b-heading">Источники данных</h2>${table(
@@ -330,7 +527,32 @@ function render() {
 			]),
 		)}</section>`;
 	} else if (tab === "settings") {
-		html = `<form id="settings-form"><section class="b-section"><h2 class="b-heading">Фильтры статистики</h2><label class="b-field">Игнорируемые слова<textarea class="b-input b-input--area" name="stopwords" rows="6">${esc(s.stopwords)}</textarea></label><label class="b-field">Исключённые ники<input class="b-input" name="excluded" value="${esc(s.excluded)}"></label><label class="b-check"><input class="b-check__input" type="checkbox" name="hideCommands" ${s.hideCommands ? "checked" : ""}>Не учитывать команды в популярных словах</label></section><section class="b-section"><h2 class="b-heading">Приложение</h2><label class="b-check"><input class="b-check__input" type="checkbox" name="closeToTray" ${s.closeToTray ? "checked" : ""}>Крестик сворачивает в трей</label><label class="b-field">Twitch Client ID<input class="b-input" name="clientId" value="${esc(s.clientId)}" autocomplete="off"></label></section><button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить</button></form><section class="b-section"><h2 class="b-heading">Данные</h2><div class="b-toolbar"><button class="b-button" id="backup">${icon("archive")}Резервная копия</button><button class="b-button" id="profile">${icon("folder")}Папка данных</button><button class="b-button" id="pin">${icon("pin")}Закрепить на панели задач</button><button class="b-button" id="demo">${icon("flask-conical")}Демо</button></div><div class="b-path">${esc(state.profile)}</div><div class="b-muted" id="pin-status">${esc(pinState)}</div></section>`;
+		html = `
+			<form id="settings-form">
+				<section class="b-section">
+					<h2 class="b-heading">Фильтры статистики</h2>
+					<label class="b-field">Игнорируемые слова<textarea class="b-input b-input--area" name="stopwords" rows="6">${esc(s.stopwords)}</textarea></label>
+					<label class="b-field">Исключённые ники<input class="b-input" name="excluded" value="${esc(s.excluded)}"></label>
+					<label class="b-check"><input class="b-check__input" type="checkbox" name="hideCommands" ${s.hideCommands ? "checked" : ""}>Не учитывать команды в популярных словах</label>
+				</section>
+				<section class="b-section">
+					<h2 class="b-heading">Приложение</h2>
+					<label class="b-check"><input class="b-check__input" type="checkbox" name="closeToTray" ${s.closeToTray ? "checked" : ""}>Крестик сворачивает в трей</label>
+					<label class="b-field">Twitch Client ID<input class="b-input" name="clientId" value="${esc(s.clientId)}" autocomplete="off"></label>
+				</section>
+				<div class="b-form-actions"><button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить</button></div>
+			</form>
+			<section class="b-section">
+				<h2 class="b-heading">Данные</h2>
+				<div class="b-toolbar">
+					<button class="b-button" id="backup">${icon("archive")}Резервная копия</button>
+					<button class="b-button" id="profile">${icon("folder")}Папка данных</button>
+					<button class="b-button" id="pin">${icon("pin")}Закрепить на панели задач</button>
+					<button class="b-button" id="demo">${icon("flask-conical")}Демо</button>
+				</div>
+				<div class="b-path">${esc(state.profile)}</div>
+				<div class="b-muted" id="pin-status">${esc(pinState)}</div>
+			</section>`;
 	} else if (tab === "history") {
 		html = table(
 			["Время", "Событие", "Подробности"],
@@ -365,8 +587,90 @@ async function confirmDialog(title, body, label = "Подтвердить") {
 	);
 }
 function bind() {
+	StreaksEditor.bind(state, { call, refresh, notify, setDirty: (value) => { dirty = value; } });
+	FinaleEditor.bind(state, { call, refresh, notify, confirmDialog, setDirty: (value) => { dirty = value; } });
 	const on = (id, fn) => {
 		if ($(id)) $(id).onclick = fn;
+	};
+	document.querySelectorAll("[data-ignore-word]").forEach((el) => {
+		el.onclick = async () => {
+			const word = el.dataset.ignoreWord;
+			if (await confirmDialog("В игнор-лист", `Больше не учитывать слово <strong>«${esc(word)}»</strong> в популярных словах?`, "Игнорировать")) {
+				await action("ignoreWord", word, `«${word}» добавлено в игнор-лист`);
+			}
+		};
+	});
+	document.querySelectorAll("[data-viewer-vip]").forEach((el) => {
+		el.onclick = async () => {
+			const login = el.dataset.viewerVip;
+			const role = state.report.roles.find(
+				(r) => r.user_id === el.dataset.viewerId,
+			);
+			if (role?.role === "vip") return notify(`У @${login} уже есть VIP.`);
+			if (role?.role === "moderator")
+				return notify(
+					`@${login}: модератор. Twitch не разрешает совмещать эту роль с VIP.`,
+					true,
+				);
+			if (state.channel?.id === el.dataset.viewerId)
+				return notify("Владельцу канала нельзя выдать VIP.", true);
+			if (
+				await confirmDialog(
+					"Выдать VIP",
+					`Выдать VIP пользователю <strong>@${esc(login)}</strong>?`,
+					"Выдать VIP",
+				)
+			)
+				await action(
+					"changeRole",
+					{ login, role: "vip", active: true, confirmed: true },
+					`VIP выдан: @${login}`,
+				);
+		};
+	});
+	document.querySelectorAll("[data-role-filter]").forEach((el) => {
+		el.value = roleColumns[el.dataset.roleFilter];
+		const update = () => {
+			roleColumns[el.dataset.roleFilter] = el.value;
+			const id = el.id,
+				start = el.selectionStart,
+				end = el.selectionEnd;
+			render();
+			$(id).focus();
+			if (start !== null && start !== undefined)
+				$(id).setSelectionRange(start, end);
+		};
+		if (el.tagName === "SELECT" || el.type === "date") el.onchange = update;
+		else el.oninput = update;
+	});
+	document.querySelectorAll("[data-role-sort]").forEach((el) => {
+		el.closest("th").setAttribute(
+			"aria-sort",
+			roleColumns.sort === el.dataset.roleSort
+				? roleColumns.direction === "asc"
+					? "ascending"
+					: "descending"
+				: "none",
+		);
+		el.onclick = () => {
+			roleColumns.direction =
+				roleColumns.sort === el.dataset.roleSort &&
+				roleColumns.direction === "asc"
+					? "desc"
+					: "asc";
+			roleColumns.sort = el.dataset.roleSort;
+			render();
+			document.querySelector(`[data-role-sort="${roleColumns.sort}"]`).focus();
+		};
+	});
+	on("roles-reset", () => {
+		roleColumns = StatsRoles.defaults();
+		render();
+	});
+	if ($("follow-search")) $("follow-search").oninput = e => {
+		followSearch = e.target.value;
+		const pos = e.target.selectionStart;
+		render(); $("follow-search").focus(); $("follow-search").setSelectionRange(pos, pos);
 	};
 	if ($("sort")) {
 		$("sort").value = sort;
@@ -420,6 +724,20 @@ function bind() {
 			);
 	});
 	on("sync-roles", () => action("refreshRoles", null, "Списки обновлены"));
+	if ($("vip-slots-form")) {
+		$("vip-slots-form").oninput = () => { dirty = true; };
+		$("vip-slots-form").onsubmit = async (event) => {
+			event.preventDefault();
+			if (!event.currentTarget.reportValidity()) return;
+			const input = $("vip-capacity").value;
+			try {
+				await call("settings", { vipCapacity: input === "" ? null : Number(input) });
+				dirty = false;
+				await refresh(true);
+				notify("Лимит VIP сохранён");
+			} catch (error) { notify(error.message, true); }
+		};
+	}
 	document.querySelectorAll("[data-role-remove]").forEach(
 		(el) =>
 			(el.onclick = async () => {
@@ -477,8 +795,12 @@ function bind() {
 			await action("logout");
 	});
 	on("show-overlay", async () => {
-		await saveOverlay();
-		await action("showOverlay", query(), "Показ включён");
+		try {
+			await saveOverlay();
+			await action("showOverlay", query(), "Показ включён");
+		} catch (error) {
+			notify(error.message, true);
+		}
 	});
 	on("hide-overlay", () => action("hideOverlay", null, "Оверлей скрыт"));
 	on("copy-url", () => action("copyUrl", null, "URL скопирован"));
@@ -497,14 +819,40 @@ function bind() {
 			);
 		};
 	if ($("overlay-form")) {
+		$("overlay-form").querySelector(".b-form-grid").insertAdjacentHTML("beforeend", `
+			<label class="b-field">Затемнение всего слоя, %
+				<input class="b-input" type="number" name="dimOpacity" min="0" max="100" value="${state.settings.dimOpacity}">
+			</label>`);
 		$("overlay-form").oninput = () => (dirty = true);
 		$("overlay-form").onsubmit = async (e) => {
 			e.preventDefault();
-			await saveOverlay();
+			try {
+				await saveOverlay();
+			} catch (error) {
+				notify(error.message, true);
+			}
 		};
 		document
 			.querySelectorAll('[name="block"]')
 			.forEach((el) => (el.onchange = () => (dirty = true)));
+		$("block-order").onclick = (e) => {
+			const button = e.target.closest("[data-block-move]");
+			if (!button || button.disabled) return;
+			const row = button.closest("[data-block-key]"),
+				up = button.dataset.blockMove === "-1",
+				other = up ? row.previousElementSibling : row.nextElementSibling;
+			if (!other) return;
+			if (up) other.before(row);
+			else other.after(row);
+			const rows = [...$("block-order").children];
+			rows.forEach((item, i) => {
+				item.querySelector(".b-block-order__number").textContent = i + 1;
+				item.querySelector('[data-block-move="-1"]').disabled = i === 0;
+				item.querySelector('[data-block-move="1"]').disabled = i === rows.length - 1;
+			});
+			dirty = true;
+			(button.disabled ? row.querySelector('[data-block-move]:not(:disabled)') : button)?.focus();
+		};
 	}
 	if ($("settings-form")) {
 		$("settings-form").oninput = () => (dirty = true);
@@ -550,12 +898,16 @@ function bind() {
 	});
 }
 async function saveOverlay() {
+	if (!$("overlay-form").reportValidity()) throw Error("Проверьте поля оформления.");
 	const data = new FormData($("overlay-form"));
-	await call("settings", {
+	state.settings = await call("settings", {
 		accent: data.get("accent"),
 		background: data.get("background"),
 		opacity: Number(data.get("opacity")),
+		dimOpacity: Number(data.get("dimOpacity")),
 		fontSize: Number(data.get("fontSize")),
+		summaryWidth: Number(data.get("summaryWidth")),
+		blockOrder: [...document.querySelectorAll("[data-block-key]")].map((el) => el.dataset.blockKey),
 		blocks: [...document.querySelectorAll('[name="block"]:checked')].map(
 			(el) => el.value,
 		),
@@ -620,6 +972,7 @@ $("clear-filter").onclick = () => {
 	void refresh(true);
 };
 $("refresh").onclick = () => refresh(true);
+$("live-summary").onclick = toggleLiveSummary;
 $("export").onclick = () => action("exportStats", query(), "Экспорт завершён");
 $("collect").onclick = () =>
 	action("settings", { collect: !state.settings.collect });

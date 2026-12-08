@@ -1,0 +1,39 @@
+@use "../variables" as *;
+.b-streak-preview {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	overflow: hidden;
+	border: 1px solid $line;
+	background-color: #303b3d;
+	background-image: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px);
+	background-size: 24px 24px;
+
+	&__scene {
+		position: absolute;
+		width: 1920px;
+		height: 1080px;
+		transform-origin: top left;
+	}
+
+	&__board {
+		cursor: grab;
+		touch-action: none;
+		user-select: none;
+
+		&:hover {
+			outline: 3px dashed #ffffff90;
+			outline-offset: 6px;
+		}
+
+		&:active {
+			cursor: grabbing;
+		}
+
+		&:active,
+		&:focus-visible {
+			outline: 4px solid #fff;
+			outline-offset: 6px;
+		}
+	}
+}

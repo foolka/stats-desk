@@ -1,11 +1,13 @@
 const { randomUUID } = require("node:crypto");
-const { BLOCKS } = require("./model.cjs");
+const { BLOCKS, BOTS } = require("./model.cjs");
 const MERGE_MS = 30 * 60000;
 const split = (text) =>
 	String(text)
 		.toLocaleLowerCase("ru")
 		.split(/[\s,;]+/u)
 		.filter(Boolean);
+const normalizeWord = (word) => String(word).trim().toLocaleLowerCase("ru").replace(/ё/g, "е");
+const normalizeLogin = (login) => String(login || "").trim().replace(/^@/, "").toLowerCase();
 const person = (e, prefix = "user") => ({
 	id: e[prefix + "_id"],
 	login: e[prefix + "_login"],
@@ -16,7 +18,7 @@ const safeAvatar = (value) =>
 // Keep lexical tokens separate from mentions, links and native Twitch emote fragments.
 function tokens(message, settings) {
 	const stop = new Set(
-			split(settings.stopwords).map((w) => w.replace(/ё/g, "е")),
+			split(settings.stopwords).map(normalizeWord),
 		),
 		words = [],
 		emotes = [];
@@ -52,8 +54,9 @@ function tokens(message, settings) {
 	return { words, emotes };
 }
 class Engine {
-	constructor(store, { now = Date.now, changed = () => {} } = {}) {
-		Object.assign(this, { store, now, changed });
+	constructor(store, { now = Date.now, changed = () => {}, chat = () => {} } = {}) {
+		Object.assign(this, { store, now, changed, chat });
+		this.followers = new (require("./followers.cjs").Followers)(store, (type, at) => this.sessionFor(type, at));
 		this.current = null;
 		this.resetPresence();
 		this.observing = false;
@@ -179,17 +182,33 @@ class Engine {
 		}
 		return "";
 	}
+	// Known chat bots and exact custom logins share one rule in collection and reports.
+	exclusions() {
+		return new Set([...BOTS, ...split(this.store.settings().excluded).map(normalizeLogin)]);
+	}
 	excluded(login) {
-		return split(this.store.settings().excluded).includes(
-			String(login).toLowerCase(),
-		);
+		return this.exclusions().has(normalizeLogin(login));
+	}
+	// Retain stored aggregates so removing an ignored word restores its old counts.
+	ignoreWord(value) {
+		if (typeof value !== "string") throw Error("Выберите слово из статистики.");
+		const word = normalizeWord(value);
+		if (!/^[\p{L}]{3,32}$/u.test(word)) throw Error("Выберите одно слово из статистики.");
+		const current = this.store.settings();
+		if (split(current.stopwords).map(normalizeWord).includes(word)) return false;
+		const stopwords = current.stopwords + (current.stopwords.trim() ? ", " : "") + word;
+		if (stopwords.length > 12000) throw Error("Игнор-лист заполнен. Освободите место в настройках.");
+		this.store.saveSettings({ stopwords });
+		this.changed();
+		return true;
 	}
 	presence(users, at = this.now()) {
 		if (!this.current || !this.observing || !this.store.settings().collect) {
 			this.resetPresence();
 			return;
 		}
-		const clean = users.filter((u) => u.id && !this.excluded(u.login)),
+		const excluded = this.exclusions();
+		const clean = users.filter((u) => u.id && !excluded.has(normalizeLogin(u.login))),
 			next = new Set(clean.map((u) => u.id));
 		const elapsed = this.sample ? at - this.sample.at : 0;
 		this.store.transaction(() => {
@@ -253,6 +272,22 @@ class Engine {
 						? "follow:" + e.user_id + ":" + e.followed_at
 						: id;
 			if (!this.store.claim(key, at)) return false;
+			if (type === "channel.chat.notification") {
+				const count = e.watch_streak?.streak_count;
+				if (e.notice_type !== "watch_streak" || e.chatter_is_anonymous ||
+					!e.chatter_user_id || !e.chatter_user_login ||
+					(e.source_broadcaster_user_id && e.source_broadcaster_user_id !== channel) ||
+					this.excluded(e.chatter_user_login) ||
+					!Number.isSafeInteger(count) || count < 1 || count > 1000000) return false;
+				if (e.message_id && !this.store.claim("streak:" + e.message_id, at)) return false;
+				this.store.user(person(e, "chatter_user"), at);
+				this.store.db.prepare(`INSERT INTO streaks VALUES(?,?,?,?)
+					ON CONFLICT(user_id) DO UPDATE SET
+					streak=CASE WHEN excluded.observed>=streaks.observed THEN excluded.streak ELSE streaks.streak END,
+					best=MAX(streaks.best,excluded.best),observed=MAX(streaks.observed,excluded.observed)`)
+					.run(e.chatter_user_id, count, count, at);
+				return true;
+			}
 			if (type === "channel.chat.message") {
 				if (
 					(e.source_broadcaster_user_id &&
@@ -286,6 +321,7 @@ class Engine {
 			if (type === "channel.follow") {
 				kind = "follow";
 				u = person(e, "user");
+				this.followers.follow(u, Date.parse(e.followed_at), at);
 				at = Date.parse(e.followed_at) || at;
 			} else if (type === "channel.subscription.gift") {
 				kind = "gift";
@@ -312,8 +348,19 @@ class Engine {
 			if (kind === "gift") this.store.addCount(sid, u.id, "gifts", amount);
 			return true;
 		});
-		if (result) this.changed();
+		if (result) {
+			if (type === "channel.chat.message" && this.now() - at <= 20000) this.chat(e, at);
+			this.changed();
+		}
 		return result;
+	}
+	// A lower newly shared streak is valid; missing notifications never imply a reset.
+	streaks() {
+		const excluded = this.exclusions();
+		return this.store.db.prepare(`SELECT s.*,u.login,u.name,u.avatar FROM streaks s
+			JOIN users u ON u.id=s.user_id ORDER BY s.streak DESC,u.login COLLATE NOCASE,s.user_id`)
+			.all().filter((u) => !excluded.has(normalizeLogin(u.login)))
+			.map((u) => ({ ...u, avatar: safeAvatar(u.avatar) }));
 	}
 	role(uid, role, active, at = this.now(), source = "snapshot") {
 		if (!["vip", "moderator"].includes(role)) throw Error("Неизвестная роль");
@@ -348,6 +395,7 @@ class Engine {
 				.all(role))
 				if (!next.has(r.user_id) && r.observed <= at)
 					this.role(r.user_id, role, false, at);
+			this.store.setMeta("roleSnapshotAt:" + role, Math.max(at, Number(this.store.meta("roleSnapshotAt:" + role) || 0)));
 		});
 		this.changed();
 	}
@@ -367,6 +415,22 @@ class Engine {
 		return this.store.db
 			.prepare("SELECT * FROM sessions ORDER BY started DESC")
 			.all();
+	}
+	// A merged stream includes on-air segments, never the offline gaps between them.
+	sessionSeconds(id) {
+		if (!id || id === "all") return null;
+		return this.selectionSeconds({ sql: "session_id=?", args: [id] });
+	}
+	// Use exactly the same session selection for attendance counts and on-air time.
+	selectionSeconds({ sql, args }) {
+		const now = this.now();
+		return this.store.db
+			.prepare(`SELECT * FROM segments WHERE ${sql}`)
+			.all(...args)
+			.reduce((total, segment) => {
+				const end = segment.ended ?? (this.observing && this.current?.id === segment.id ? now : segment.last_seen);
+				return total + Math.max(0, end - segment.started) / 1000;
+			}, 0);
 	}
 	selection(q = {}) {
 		if (q.sessionId && q.sessionId !== "all") {
@@ -393,6 +457,10 @@ class Engine {
 	report(q = {}) {
 		const db = this.store.db,
 			{ sql, args } = this.selection(q);
+		const excluded = this.exclusions(),
+			ignoredWords = [...new Set(split(this.store.settings().stopwords).map(normalizeWord))],
+			singleSession = q.sessionId && q.sessionId !== "all",
+			periodSeconds = this.selectionSeconds({ sql, args });
 		const users = db
 			.prepare(
 				`SELECT u.*,SUM(c.messages) messages,SUM(c.presence) presence,SUM(c.gifts) gifts FROM counts c JOIN users u ON u.id=c.user_id WHERE ${sql} GROUP BY u.id`,
@@ -403,17 +471,28 @@ class Engine {
 				"SELECT r.*,u.login,u.name,u.avatar FROM roles r JOIN users u ON u.id=r.user_id WHERE active=1 ORDER BY role,login",
 			)
 			.all();
-		const rows = users.map((u) => ({
-			...u,
-			online: this.onlineUsers.has(u.id),
-			roles: roles.filter((r) => r.user_id === u.id).map((r) => r.role),
-		}));
-		const terms = (kind) =>
-			db
+		const rows = users
+			.filter((u) => !excluded.has(normalizeLogin(u.login)))
+			.map((u) => {
+				const share = periodSeconds > 0 ? u.presence / periodSeconds : null;
+				return {
+					...u,
+					online: this.onlineUsers.has(u.id),
+					roles: roles.filter((r) => r.user_id === u.id).map((r) => r.role),
+					attendance: share === null ? null : {
+						percent: Math.min(100, Math.floor(share * 100)),
+						band: share >= 0.6 ? "high" : share >= 0.3 ? "medium" : "low",
+					},
+				};
+			});
+		const terms = (kind) => {
+			const ignored = kind === "word" ? ignoredWords : [];
+			return db
 				.prepare(
-					`SELECT term,label,image,SUM(count) count FROM terms WHERE kind=? AND ${sql} GROUP BY term ORDER BY count DESC,term LIMIT 50`,
+					`SELECT term,label,image,SUM(count) count FROM terms WHERE kind=? AND ${sql}${ignored.length ? ` AND term NOT IN (${ignored.map(() => "?").join(",")})` : ""} GROUP BY term ORDER BY count DESC,term LIMIT 50`,
 				)
-				.all(kind, ...args);
+				.all(kind, ...args, ...ignored);
+		};
 		const events = (type) =>
 			db
 				.prepare(
@@ -434,17 +513,28 @@ class Engine {
 				.get(...args).count;
 		return {
 			users: rows,
+			gifters: users.filter((u) => u.gifts > 0),
+			sessionSeconds: singleSession ? periodSeconds : null,
+			periodSeconds,
 			roles,
+			vipSlots: {
+				used: roles.filter((r) => r.role === "vip").length,
+				capacity: this.store.settings().vipCapacity,
+				checkedAt: this.store.meta("roleSnapshotAt:vip") || null,
+			},
 			words: terms("word"),
 			emotes: terms("emote").slice(0, 5),
 			raidsIn: raids("raidIn"),
+			raidsInHistory: events("raidIn"),
 			raidsOut: raids("raidOut"),
 			followers: follows,
+			followerChanges: this.followers.report(q),
+			followerSnapshotAt: this.store.meta("followerSnapshotAt"),
 			gifts: events("gift"),
 			totals: {
 				messages: rows.reduce((a, u) => a + u.messages, 0),
 				presence: rows.reduce((a, u) => a + u.presence, 0),
-				gifts: rows.reduce((a, u) => a + u.gifts, 0),
+				gifts: users.reduce((a, u) => a + u.gifts, 0),
 				users: rows.length,
 				followers: followerCount,
 			},
@@ -457,9 +547,11 @@ class Engine {
 	overlayCards(query) {
 		const r = this.report(query),
 			s = this.store.settings(),
+			channelId = this.store.meta("channel")?.id,
 			top = (key, unit) =>
-				[...r.users]
-					.filter((u) => u[key] > 0)
+				[...(key === "gifts" ? r.gifters : r.users)]
+					// Hide only the channel owner's presence rank; keep the collected statistics intact.
+					.filter((u) => u[key] > 0 && (key !== "presence" || u.id !== channelId))
 					.sort((a, b) => b[key] - a[key] || a.login.localeCompare(b.login))
 					.slice(0, 5)
 					.map((u) => ({
@@ -505,16 +597,6 @@ class Engine {
 					.map((u) => ({
 						name: u.name,
 						avatar: u.avatar,
-						value: `${u.times} / ${u.viewers} зр.`,
-					})),
-			},
-			raidsOut: {
-				title: "К кому ходили",
-				rows: r.raidsOut
-					.slice(0, 5)
-					.map((u) => ({
-						name: u.name,
-						avatar: u.avatar,
 						value: `${u.times} рейд.`,
 					})),
 			},
@@ -529,7 +611,10 @@ class Engine {
 				rows: top("gifts", (n) => n.toLocaleString("ru")),
 			},
 		};
-		return BLOCKS.filter((k) => s.blocks.includes(k)).map((key) => ({
+		return s.blockOrder.filter((k) =>
+			BLOCKS.includes(k) && s.blocks.includes(k) &&
+			(!["gifts", "followers", "raidsIn"].includes(k) || cards[k].rows.length > 0),
+		).map((key) => ({
 			key,
 			...cards[key],
 		}));

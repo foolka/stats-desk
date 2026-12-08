@@ -10,8 +10,10 @@ class Overlay {
 		this.clients = new Map();
 		this.error = "";
 		this.output = null;
+		this.streakOutput = null;
+		this.lastStreakCommand = -Infinity;
 		const hash = createHash("sha256").update(require("../package.json").version);
-		for (const f of ["index.html", "source.js", "source.css", "timeline.js"])
+		for (const f of ["index.html", "source.js", "source.css", "timeline.js", "streaks.js", "streaks.css", "arcade.css", "finale.css", "finale.js"])
 			hash.update(fs.readFileSync(path.join(root, f)));
 		this.build = hash.digest("hex").slice(0, 16);
 	}
@@ -23,6 +25,7 @@ class Overlay {
 			url: this.url(),
 			error: this.error,
 			visible: !!this.output,
+			streakVisible: !!this.activeStreaks(),
 			obsClients: [...this.clients.values()].filter(
 				(c) => c.build === this.build && Date.now() - c.at < 12000,
 			).length,
@@ -30,7 +33,7 @@ class Overlay {
 	}
 	show(query) {
 		const cards = this.engine.overlayCards(query);
-		if (!cards.length) throw Error("Выберите хотя бы один блок.");
+		if (!cards.length) throw Error("Нет блоков для показа. Выберите блоки с данными в настройках оверлея.");
 		this.output = {
 			id: randomUUID(),
 			startedAt: Date.now(),
@@ -47,6 +50,43 @@ class Overlay {
 	hide() {
 		this.output = null;
 	}
+	// Resolve the observed live session here, never from the editor's date filters.
+	toggleLiveSummary() {
+		if (this.output) this.hide();
+		else {
+			const sessionId = this.engine.observing && this.engine.current?.sessionId;
+			if (!sessionId) throw Error("Текущий эфир не обнаружен. Проверьте подключение и сбор статистики.");
+			this.show({ sessionId });
+		}
+		return this.view();
+	}
+	// Explicitly show the saved ending without replaying statistics or exposing a draft.
+	showFinale() {
+		const style = this.store.settings();
+		if (!style.finale.enabled) throw Error("Экран Спасибо выключен.");
+		if (style.finale.mode === "custom" && !style.finale.html.trim()) throw Error("Добавьте HTML экрана Спасибо.");
+		this.output = { id: randomUUID(), startedAt: Date.now(), cards: [], style, title: "" };
+	}
+	// Public commands share a cooldown and cannot restart an already visible list.
+	command(event, now = Date.now()) {
+		const s = this.store.settings().streaks;
+		const text = String(event.message?.text || "").replace(/[\s\u034f]+$/u, "").trim().toLocaleLowerCase("ru");
+		if (!s.enabled || text !== s.command || this.activeStreaks(now) || now - this.lastStreakCommand < s.cooldown * 1000) return false;
+		this.showStreaks(now);
+		this.lastStreakCommand = now;
+		return true;
+	}
+	showStreaks(now = Date.now()) {
+		const style = this.store.settings().streaks;
+		this.streakOutput = { id: randomUUID(), startedAt: now, expiresAt: now + style.duration * 1000, style, rows: this.engine.streaks().slice(0, 10) };
+	}
+	activeStreaks(now = Date.now()) {
+		if (this.streakOutput && now >= this.streakOutput.expiresAt) this.streakOutput = null;
+		return this.streakOutput;
+	}
+	hideStreaks() {
+		this.streakOutput = null;
+	}
 	start() {
 		this.server = http.createServer((req, res) => {
 			res.setHeader("Cache-Control", "no-store");
@@ -54,7 +94,7 @@ class Overlay {
 			res.setHeader("Referrer-Policy", "no-referrer");
 			res.setHeader(
 				"Content-Security-Policy",
-				"default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'",
+				"default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src about:; frame-ancestors 'none'",
 			);
 			const reply = (status, body, type = "text/plain") => {
 				res.writeHead(status, { "Content-Type": type });
@@ -72,6 +112,11 @@ class Overlay {
 					"/source.js": ["source.js", "text/javascript"],
 					"/timeline.js": ["timeline.js", "text/javascript"],
 					"/source.css": ["source.css", "text/css"],
+					"/streaks.js": ["streaks.js", "text/javascript"],
+					"/streaks.css": ["streaks.css", "text/css"],
+					"/arcade.css": ["arcade.css", "text/css"],
+					"/finale.css": ["finale.css", "text/css"],
+					"/finale.js": ["finale.js", "text/javascript"],
 				};
 				if (files[url.pathname]) {
 					const [f, type] = files[url.pathname];
@@ -95,7 +140,7 @@ class Overlay {
 					JSON.stringify(
 						build !== this.build
 							? { build: this.build, reload: true }
-							: { build: this.build, now: Date.now(), output: this.output },
+							: { build: this.build, now: Date.now(), output: this.output, streaks: this.activeStreaks() },
 					),
 					"application/json",
 				);

@@ -228,6 +228,9 @@ test("incoming and outgoing raids identify the opposite channel", (t) => {
 	assert.equal(e.report().raidsIn[0].times, 2);
 	assert.equal(e.report().raidsIn[0].viewers, 80);
 	assert.equal(e.report().raidsOut[0].id, "3");
+	const cards = e.overlayCards({});
+	assert.equal(cards.find((c) => c.key === "raidsIn").rows[0].value, "2 рейд.");
+	assert.equal(cards.some((c) => c.key === "raidsOut"), false);
 });
 test("follow timestamps deduplicate across deliveries", (t) => {
 	const { engine: e } = setup(t);

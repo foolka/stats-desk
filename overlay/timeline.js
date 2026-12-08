@@ -1,19 +1,21 @@
 (function (root) {
-	// Three staggered cards, five seconds together, a short exit, then a blank pause.
+	const STAGGER = 3000, ENTER = 700, HOLD = 5000, EXIT = 350;
+	// Hold each completed group for five seconds; continue straight into the next group or finale.
 	function timeline(elapsed, count) {
-		const pages = Math.max(1, Math.ceil(count / 3)),
-			duration = 16500;
-		const cycle = Math.max(0, elapsed),
-			page = Math.floor(cycle / duration) % pages,
-			phase = cycle % duration;
-		return {
-			page,
-			cycle: Math.floor(cycle / duration),
-			phase,
-			visible: phase < 11500,
-			leaving: phase >= 11000 && phase < 11500,
-			shown: phase >= 11000 ? 3 : Math.min(3, Math.floor(phase / 3000) + 1),
-		};
+		const total = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+		let phase = Number.isFinite(elapsed) ? Math.max(0, elapsed) : 0;
+		for (let page = 0; page < Math.ceil(total / 3); page++) {
+			const size = Math.min(3, total - page * 3),
+				leaveAt = (size - 1) * STAGGER + ENTER + HOLD,
+				duration = leaveAt + EXIT;
+			if (phase < duration) return {
+				page, cycle: page, phase, visible: true, finale: false,
+				leaving: phase >= leaveAt,
+				shown: Math.min(size, Math.floor(phase / STAGGER) + 1),
+			};
+			phase -= duration;
+		}
+		return { page: Math.ceil(total / 3), cycle: "finale", phase, visible: false, finale: true, leaving: false, shown: 0 };
 	}
 	if (typeof module !== "undefined") module.exports = { timeline };
 	else root.StatsTimeline = { timeline };

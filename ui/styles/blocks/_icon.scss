@@ -2,14 +2,18 @@
 @use "../mixins" as *;
 .b-icon {
 	@include control;
-	width: 38px;
+	width: 40px;
+	height: 40px;
 	padding: 7px;
-	flex: 0 0 38px;
-	&--close {
-		border-radius: 0;
+	flex: 0 0 40px;
+	&--window {
+		height: 36px;
+		min-height: 36px;
 		border-color: transparent;
 		background: transparent;
-		height: 100%;
+		&:hover {
+			background: #ffffff12;
+		}
 	}
 	&--close:hover {
 		background: #ac3948;
