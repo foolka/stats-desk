@@ -65,19 +65,62 @@ test("OBS endpoint authorizes reads, reloads old JS and excludes previews from h
 	assert.equal(old.output, undefined);
 	await fetch(`${base}/state?client=preview&build=${overlay.build}&preview=1`, { headers });
 	assert.equal(overlay.view().obsClients, 0);
+	engine.online({ id: "test", started: Date.now(), title: "Тестовый эфир" });
+	const selection = { sessionId: engine.current.sessionId };
+	const draft = overlay.previewSummary(selection);
+	assert.equal(draft.title, "Тестовый эфир");
+	assert.equal(overlay.output, null);
+	assert.equal(overlay.view().obsClients, 0);
 	overlay.show({});
+	assert.deepEqual(draft.cards, overlay.output.cards);
 	const live = await (await fetch(`${base}/state?client=test&build=${overlay.build}`, { headers })).json();
 	assert.equal(overlay.view().obsClients, 1);
 	assert.equal(live.output.cards.length, 5);
 	assert.equal(live.output.cards.some((c) => ["gifts", "followers", "raidsIn"].includes(c.key)), false);
 	assert.equal(live.output.cards.some((c) => c.key === "raidsOut"), false);
-	for (const file of ["arcade.css", "finale.css"]) assert.equal((await fetch(`${base}/${file}`)).status, 200);
+	for (const file of ["arcade.css", "finale.css", "summary.js"]) assert.equal((await fetch(`${base}/${file}`)).status, 200);
 	assert.equal(live.output.settings, undefined);
 	const before = live.output.id;
+	store.saveSettings({ blocks: ["messages"] });
+	const previous = store.settings();
+	assert.equal(overlay.previewSummary(selection).cards.length, 5);
+	assert.deepEqual(store.settings(), previous);
+	assert.deepEqual(engine.overlayCards({}).map(c => c.key), ["messages"]);
 	assert.equal(
 		(await (await fetch(`${base}/state?client=test&build=${overlay.build}`, { headers })).json()).output.id,
 		before,
 	);
 	overlay.hide();
 	assert.equal(overlay.output, null);
+});
+test("preview never aggregates a range, all streams or an unknown id; a sparse stream stays isolated", t => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "stats-snapshot-"));
+	const store = new Store(root), engine = new Engine(store), overlay = new Overlay({ store, engine });
+	t.after(() => {
+		store.close();
+		fs.rmSync(root, { recursive: true, force: true });
+	});
+	const start = Date.now() - 120 * 86400000;
+	for (let n = 0; n < 110; n++) {
+		const at = start + n * 86400000;
+		engine.online({ id: String(n + 1), started: at, title: "Стрим " + n }, at);
+		engine.offline(at + 600000);
+	}
+	const sessions = engine.reportHeader().sessions;
+	assert.equal(sessions.length, 110);
+	store.user({ id: "viewer", login: "viewer", name: "Viewer" }, Date.now());
+	store.addCount(sessions[0].id, "viewer", "messages", 13);
+	store.saveSettings({ commandBlocks: [{ trigger: "!кусь", title: "Команда", limit: 5 }] });
+	const reports = t.mock.method(engine, "report");
+	for (const q of [undefined, {}, { sessionId: "all" }, { from: "2026-01-01" }, { sessionId: "missing" }])
+		assert.equal(overlay.previewSummary(q), null);
+	assert.equal(reports.mock.callCount(), 0);
+	const draft = overlay.previewSummary({ sessionId: sessions.at(-1).id });
+	assert.equal(reports.mock.callCount(), 1);
+	assert.equal(draft.title, "Стрим 0");
+	assert.deepEqual(draft.cards.find(c => c.key === "messages").rows, []);
+	assert.equal(draft.cards.some(c => ["command:!кусь", "gifts", "followers", "raidsIn"].includes(c.key)), false);
+	assert.equal(overlay.output, null);
+	overlay.show({ sessionId: "all" });
+	assert.equal(overlay.output.cards.find(c => c.key === "messages").rows[0].value, "13");
 });

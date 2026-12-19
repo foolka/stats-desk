@@ -1,4 +1,5 @@
 (function (root) {
+	const templates = typeof module === "object" && module.exports ? require("./templates.js") : root.StatsTemplates;
 	const LIMIT = 200000;
 	const BLOCKS = [
 		{ key: "stamp", label: "Верхняя плашка", text: "ЭФИР ПРОЙДЕН", max: 60 },
@@ -34,23 +35,7 @@
 		return settings({ ...old, ...patch, blocks: Object.fromEntries(BLOCKS.map(({ key }) =>
 			[key, { ...old.blocks[key], ...patch.blocks?.[key] }])) });
 	}
-	// No scripts, network, forms or privileged app APIs are available inside the sandbox.
-	function documentHtml(html, css) {
-		return `<!doctype html>
-<html lang="ru">
-	<head>
-		<meta charset="UTF-8">
-		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-		<style>
-html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; color: white; font-family: 'Segoe UI', sans-serif; }
-${css.replace(/<\/style/gi, "<\\/style")}
-		</style>
-	</head>
-	<body>
-${html}
-	</body>
-</html>`;
-	}
+	const { documentHtml } = templates;
 	// Text stays text; disabled or empty pieces leave no reserved space.
 	function render(host, input) {
 		const s = settings(input), doc = host.ownerDocument;
@@ -59,13 +44,7 @@ ${html}
 		host.className = s.mode === "custom" ? "finale-custom" : "finale" + (s.decoration ? " arcade-frame" : " finale--quiet");
 		if (host.hidden) return false;
 		if (s.mode === "custom") {
-			const frame = doc.createElement("iframe");
-			frame.className = "finale-custom__frame";
-			frame.title = "Экран Спасибо";
-			frame.setAttribute("sandbox", "");
-			frame.setAttribute("referrerpolicy", "no-referrer");
-			frame.srcdoc = documentHtml(s.html, s.css);
-			host.append(frame);
+			templates.mount(host, templates.finale(s.html, s.blocks), s.css, "Экран Спасибо", false);
 			return true;
 		}
 		let stickers;

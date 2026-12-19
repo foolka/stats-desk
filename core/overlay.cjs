@@ -4,6 +4,7 @@ const path = require("node:path");
 const { createHash, timingSafeEqual, randomUUID } = require("node:crypto");
 const root = path.join(__dirname, "../overlay");
 const PORT = 18859;
+const { active } = require("../overlay/templates.js");
 class Overlay {
 	constructor({ store, engine, port = PORT }) {
 		Object.assign(this, { store, engine, port });
@@ -12,8 +13,9 @@ class Overlay {
 		this.output = null;
 		this.streakOutput = null;
 		this.lastStreakCommand = -Infinity;
+		this.lastCommands = new Map();
 		const hash = createHash("sha256").update(require("../package.json").version);
-		for (const f of ["index.html", "source.js", "source.css", "timeline.js", "streaks.js", "streaks.css", "arcade.css", "finale.css", "finale.js"])
+		for (const f of ["index.html", "source.js", "source.css", "summary.js", "timeline.js", "templates.js", "streaks.js", "streaks.css", "arcade.css", "finale.css", "finale.js"])
 			hash.update(fs.readFileSync(path.join(root, f)));
 		this.build = hash.digest("hex").slice(0, 16);
 	}
@@ -25,10 +27,36 @@ class Overlay {
 			url: this.url(),
 			error: this.error,
 			visible: !!this.output,
-			streakVisible: !!this.activeStreaks(),
+			streakVisible: !!this.activeStreaks() && !this.streakOutput.trigger,
+			commandVisible: this.streakOutput?.trigger || "",
 			obsClients: [...this.clients.values()].filter(
 				(c) => c.build === this.build && Date.now() - c.at < 12000,
 			).length,
+		};
+	}
+	// Only send the public presentation settings, not command configuration or filters.
+	summaryStyle() {
+		const { accent, background, opacity, dimOpacity, fontSize, summaryWidth, summaryTemplate, finale } = this.store.settings();
+		return { accent, background, opacity, dimOpacity, fontSize, summaryWidth, summaryTemplate: active(summaryTemplate),
+			finale: finale.mode === "custom" ? finale : { ...finale, html: "", css: "" } };
+	}
+	// Use the same caption for the selected session or period in the editor and on stream.
+	summaryTitle(query) {
+		if (query.sessionId && query.sessionId !== "all")
+			return this.engine.sessions().find(s => s.id === query.sessionId)?.title || "Итоги эфира";
+		return query.from || query.to ? "Итоги выбранных эфиров" : "Итоги канала";
+	}
+	// Local-only snapshot: no timer, source connection, settings write or live output.
+	previewSummary(query) {
+		const id = query?.sessionId;
+		if (typeof id !== "string" || !id || id === "all") return null;
+		const session = this.store.db.prepare("SELECT title FROM sessions WHERE id=?").get(id);
+		if (!session) return null;
+		const selection = { sessionId: id };
+		return {
+			title: session.title || "Итоги эфира",
+			cards: this.engine.overlayCards(selection, this.store.settings().blockOrder),
+			issues: this.engine.commandIssues(selection, true),
 		};
 	}
 	show(query) {
@@ -38,13 +66,8 @@ class Overlay {
 			id: randomUUID(),
 			startedAt: Date.now(),
 			cards,
-			style: this.store.settings(),
-			title:
-				query.sessionId && query.sessionId !== "all"
-					? this.engine.sessions().find((s) => s.id === query.sessionId)?.title || "Итоги эфира"
-					: query.from || query.to
-						? "Итоги выбранных эфиров"
-						: "Итоги канала",
+			style: this.summaryStyle(),
+			title: this.summaryTitle(query),
 		};
 	}
 	hide() {
@@ -62,22 +85,45 @@ class Overlay {
 	}
 	// Explicitly show the saved ending without replaying statistics or exposing a draft.
 	showFinale() {
-		const style = this.store.settings();
+		const style = this.summaryStyle();
 		if (!style.finale.enabled) throw Error("Экран Спасибо выключен.");
 		if (style.finale.mode === "custom" && !style.finale.html.trim()) throw Error("Добавьте HTML экрана Спасибо.");
 		this.output = { id: randomUUID(), startedAt: Date.now(), cards: [], style, title: "" };
 	}
 	// Public commands share a cooldown and cannot restart an already visible list.
 	command(event, now = Date.now()) {
-		const s = this.store.settings().streaks;
+		const { streaks: s, commands } = this.store.settings();
 		const text = String(event.message?.text || "").replace(/[\s\u034f]+$/u, "").trim().toLocaleLowerCase("ru");
+		const rule = commands.find(c => c.board.enabled && c.board.command === text);
+		if (rule) {
+			if (this.activeStreaks(now) || now - (this.lastCommands.get(rule.trigger) ?? -Infinity) < rule.board.cooldown * 1000) return false;
+			if (!this.showCommand(rule.trigger, now)) return false;
+			this.lastCommands.set(rule.trigger, now);
+			return true;
+		}
 		if (!s.enabled || text !== s.command || this.activeStreaks(now) || now - this.lastStreakCommand < s.cooldown * 1000) return false;
 		this.showStreaks(now);
 		this.lastStreakCommand = now;
 		return true;
 	}
+	// Share the timed board with streaks so chat cannot stack overlapping leaderboards.
+	showCommand(trigger, now = Date.now()) {
+		const rule = this.store.settings().commands.find(c => c.trigger === trigger);
+		if (!rule) throw Error("Отслеживание не найдено.");
+		const rows = this.engine.commandRows(rule).map(({ name, avatar, value }) => ({ name, avatar, value }));
+		if (!rows.length) return false;
+		this.streakOutput = {
+			id: randomUUID(), startedAt: now, expiresAt: now + rule.board.duration * 1000,
+			style: { ...rule.board, template: active(rule.board.template) }, rows, trigger, metric: rule.metric,
+		};
+		return true;
+	}
+	hideCommand() {
+		if (this.streakOutput?.trigger) this.streakOutput = null;
+	}
 	showStreaks(now = Date.now()) {
 		const style = this.store.settings().streaks;
+		style.template = active(style.template);
 		this.streakOutput = { id: randomUUID(), startedAt: now, expiresAt: now + style.duration * 1000, style, rows: this.engine.streaks().slice(0, 10) };
 	}
 	activeStreaks(now = Date.now()) {
@@ -85,7 +131,7 @@ class Overlay {
 		return this.streakOutput;
 	}
 	hideStreaks() {
-		this.streakOutput = null;
+		if (!this.streakOutput?.trigger) this.streakOutput = null;
 	}
 	start() {
 		this.server = http.createServer((req, res) => {
@@ -94,7 +140,7 @@ class Overlay {
 			res.setHeader("Referrer-Policy", "no-referrer");
 			res.setHeader(
 				"Content-Security-Policy",
-				"default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src about:; frame-ancestors 'none'",
+				"default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://static-cdn.jtvnw.net; frame-src about:; frame-ancestors 'none'",
 			);
 			const reply = (status, body, type = "text/plain") => {
 				res.writeHead(status, { "Content-Type": type });
@@ -110,7 +156,9 @@ class Overlay {
 				const files = {
 					"/overlay": ["index.html", "text/html; charset=utf-8"],
 					"/source.js": ["source.js", "text/javascript"],
+					"/summary.js": ["summary.js", "text/javascript"],
 					"/timeline.js": ["timeline.js", "text/javascript"],
+					"/templates.js": ["templates.js", "text/javascript"],
 					"/source.css": ["source.css", "text/css"],
 					"/streaks.js": ["streaks.js", "text/javascript"],
 					"/streaks.css": ["streaks.css", "text/css"],

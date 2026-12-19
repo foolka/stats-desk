@@ -1,5 +1,6 @@
 const { randomUUID } = require("node:crypto");
-const { BLOCKS, BOTS } = require("./model.cjs");
+const { BOTS } = require("./model.cjs");
+const commands = require("./commands.cjs");
 const MERGE_MS = 30 * 60000;
 const split = (text) =>
 	String(text)
@@ -289,17 +290,15 @@ class Engine {
 				return true;
 			}
 			if (type === "channel.chat.message") {
-				if (
-					(e.source_broadcaster_user_id &&
-						e.source_broadcaster_user_id !== channel) ||
-					this.excluded(e.chatter_user_login)
-				)
-					return false;
+				if ((e.source_broadcaster_user_id && e.source_broadcaster_user_id !== channel) ||
+					!e.message_id || !e.chatter_user_id || !e.chatter_user_login || typeof e.message?.text !== "string") return false;
 				const u = person(e, "chatter_user"),
-					sid = this.sessionFor("message", at);
+					sid = this.sessionFor("message", at), s = this.store.settings();
+				const settled = commands.settle(this.store.db, e, sid, at, s);
+				if (this.excluded(u.login)) return settled;
 				this.store.user(u, at);
 				this.store.addCount(sid, u.id, "messages", 1);
-				const s = this.store.settings();
+				commands.record(this.store.db, e, sid, at, s);
 				if (!(s.hideCommands && /^\s*[!\/]/u.test(e.message.text))) {
 					const parsed = tokens(e.message, s);
 					for (const w of parsed.words) this.store.addTerm(sid, "word", w, w);
@@ -454,6 +453,15 @@ class Engine {
 		}
 		return { sql: "1=1", args: [] };
 	}
+	// The overlay editor needs live status and the period picker, not a historical report.
+	reportHeader() {
+		return {
+			current: this.observing ? this.current : null,
+			sessions: this.sessions(),
+			collectedSince: this.store.meta("createdAt"),
+			observed: this.observing,
+		};
+	}
 	report(q = {}) {
 		const db = this.store.db,
 			{ sql, args } = this.selection(q);
@@ -538,15 +546,24 @@ class Engine {
 				users: rows.length,
 				followers: followerCount,
 			},
-			current: this.observing ? this.current : null,
-			sessions: this.sessions(),
-			collectedSince: this.store.meta("createdAt"),
-			observed: this.observing,
+			...this.reportHeader(),
 		};
 	}
-	overlayCards(query) {
+	// Public leaderboard commands follow their configured period, never the editor's date filters.
+	commandRows(rule) {
+		if (!this.observing || !this.current) return [];
+		return commands.ranking(this, rule, { sessionId: this.current.sessionId });
+	}
+	commandIssues(query, summaryOnly = false) {
+		const s = this.store.settings();
+		return s.commands.filter(rule => !summaryOnly || s.blocks.includes(commands.key(rule.trigger)))
+			.flatMap(rule => commands.issues(this, rule, query));
+	}
+	// The local editor can preview draft selections; OBS always uses the saved ones.
+	overlayCards(query, selection) {
 		const r = this.report(query),
 			s = this.store.settings(),
+			enabled = selection ?? s.blocks,
 			channelId = this.store.meta("channel")?.id,
 			top = (key, unit) =>
 				[...(key === "gifts" ? r.gifters : r.users)]
@@ -611,8 +628,15 @@ class Engine {
 				rows: top("gifts", (n) => n.toLocaleString("ru")),
 			},
 		};
+		for (const block of s.commandBlocks) {
+			const key = commands.key(block.trigger);
+			if (!enabled.includes(key)) continue;
+			const rule = s.commands.find(c => c.trigger === block.trigger) || { trigger: block.trigger, metric: "count" };
+			const rows = commands.ranking(this, rule, query, block.limit).map(({ name, avatar, value }) => ({ name, avatar, value }));
+			if (rows.length) cards[key] = { title: block.title, rows };
+		}
 		return s.blockOrder.filter((k) =>
-			BLOCKS.includes(k) && s.blocks.includes(k) &&
+			cards[k] && enabled.includes(k) &&
 			(!["gifts", "followers", "raidsIn"].includes(k) || cards[k].rows.length > 0),
 		).map((key) => ({
 			key,

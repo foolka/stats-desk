@@ -5,7 +5,7 @@ const FinaleEditor = (() => {
 		const s = StatsFinale.settings(state.settings.finale);
 		return `
 			<form id="finale-form" class="b-finale-editor">
-				<div class="b-toolbar">
+				<div class="b-toolbar b-toolbar--sticky">
 					<button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить</button>
 					<button class="b-button" id="finale-show" type="button">${icon("play")}Показать в OBS</button>
 					<button class="b-button" id="finale-hide" type="button">${icon("square")}Скрыть</button>
@@ -50,6 +50,7 @@ const FinaleEditor = (() => {
 				</section>
 				<section class="b-section" id="finale-custom-fields" ${s.mode !== "custom" ? "hidden" : ""}>
 					<h2 class="b-heading">Свой HTML/CSS · без JavaScript</h2>
+					${TemplateEditor.help("finale")}
 					<div class="b-toolbar">
 						<button class="b-button" type="button" data-finale-import="html">${icon("upload")}Загрузить HTML</button>
 						<button class="b-button" type="button" data-finale-import="css">${icon("upload")}Загрузить CSS</button>
@@ -72,6 +73,7 @@ const FinaleEditor = (() => {
 		clearTimeout(previewTimer);
 		const form = document.getElementById("finale-form");
 		if (!form) return;
+		TemplateEditor.bindHelp(form, "finale");
 		const field = name => form.elements.namedItem(name),
 			preview = document.getElementById("finale-preview"), scene = document.getElementById("finale-scene"),
 			panel = document.getElementById("finale-preview-panel"), shade = document.getElementById("finale-shade");

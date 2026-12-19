@@ -62,6 +62,14 @@ class Store {
 				CREATE TABLE IF NOT EXISTS segments(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,started INTEGER NOT NULL,ended INTEGER,last_seen INTEGER NOT NULL,confirmed_end INTEGER NOT NULL DEFAULT 0);
 				CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,login TEXT NOT NULL,name TEXT NOT NULL,avatar TEXT NOT NULL DEFAULT '',avatar_at INTEGER NOT NULL DEFAULT 0,last_seen INTEGER NOT NULL);
 				CREATE TABLE IF NOT EXISTS counts(session_id TEXT NOT NULL,user_id TEXT NOT NULL,messages INTEGER NOT NULL DEFAULT 0,presence INTEGER NOT NULL DEFAULT 0,gifts INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(session_id,user_id));
+				CREATE TABLE IF NOT EXISTS command_counts(
+					trigger TEXT NOT NULL, session_id TEXT NOT NULL, user_id TEXT NOT NULL,
+					uses INTEGER NOT NULL, PRIMARY KEY(trigger,session_id,user_id));
+				CREATE TABLE IF NOT EXISTS command_attempts(
+					id TEXT PRIMARY KEY, trigger TEXT NOT NULL, metric TEXT NOT NULL, session_id TEXT NOT NULL, user_id TEXT NOT NULL,
+					at INTEGER NOT NULL, score REAL, percent INTEGER, reason TEXT NOT NULL DEFAULT 'timeout',
+					UNIQUE(trigger,metric,session_id,user_id));
+				CREATE INDEX IF NOT EXISTS command_pending_time ON command_attempts(session_id,at) WHERE score IS NULL;
 				CREATE TABLE IF NOT EXISTS terms(session_id TEXT NOT NULL,kind TEXT NOT NULL,term TEXT NOT NULL,label TEXT NOT NULL,image TEXT NOT NULL DEFAULT '',count INTEGER NOT NULL,PRIMARY KEY(session_id,kind,term));
 				CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,type TEXT NOT NULL,session_id TEXT NOT NULL,user_id TEXT NOT NULL,amount INTEGER NOT NULL,at INTEGER NOT NULL,detail TEXT NOT NULL);
 				CREATE INDEX IF NOT EXISTS events_session ON events(session_id,type,at);
@@ -114,10 +122,23 @@ class Store {
 	}
 	saveSettings(input) {
 		const current = this.settings();
+		// Adding a block never restores checkboxes from a previous rendering of the editor.
+		const added = (input.commandBlocks || []).filter(b => !current.commandBlocks.some(c => c.trigger === b.trigger));
 		const next = model.settings({ ...current, ...input,
+			blocks: input.blocks ?? [...current.blocks, ...added.map(b => "command:" + String(b.trigger).trim().toLowerCase())],
 			streaks: { ...current.streaks, ...input.streaks },
+			summaryTemplate: { ...current.summaryTemplate, ...input.summaryTemplate },
 			finale: require("../overlay/finale.js").merge(current.finale, input.finale),
 		});
+		const templates = require("../overlay/templates.js");
+		for (const [kind, inputStyle] of [
+			["summary", input.summaryTemplate && next.summaryTemplate],
+			["board", input.streaks?.template && next.streaks.template],
+			...(input.commands ? next.commands.map(rule => ["board", rule.board.template]) : []),
+		]) {
+			const error = templates.problem(inputStyle, kind);
+			if (error) throw Error(error);
+		}
 		this.setMeta("settings", next);
 		return next;
 	}

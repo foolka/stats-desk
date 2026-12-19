@@ -23,8 +23,22 @@
 .overlay__shade[hidden] {
 	display: none;
 }
+.overlay__custom {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	width: 1920px;
+	height: 1080px;
+}
 .board[hidden] {
 	display: none;
+}
+.board--preview {
+	color: #f3f7f6;
+	font: 16px/normal "Segoe UI", sans-serif;
+}
+.board--preview .stat-card {
+	visibility: visible;
 }
 .board__eyebrow {
 	color: var(--accent, #78dec5);
@@ -66,30 +80,35 @@
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	height: 55px;
-	padding: 5px 0;
-	font-size: var(--size, 32px);
+	height: var(--row-height, 65px);
+	font-size: var(--row-size, var(--size, 32px));
 }
 .stat-card__image {
-	width: 40px;
-	height: 40px;
+	width: min(40px, var(--row-size, 40px));
+	height: min(40px, var(--row-size, 40px));
 	object-fit: contain;
 	border-radius: 6px;
-	flex: 0 0 40px;
+	flex: none;
 }
 .stat-card__name {
 	min-width: 0;
 	flex: 1;
 	font-size: inherit;
 	overflow-wrap: anywhere;
-	max-height: 55px;
+	max-height: 100%;
+	overflow: hidden;
 	line-height: 1.15;
 }
 .stat-card__value {
 	font-weight: 700;
-	font-size: 25px;
+	font-size: min(25px, var(--row-size, 25px));
+	max-width: 50%;
 	color: #f0c875;
 	white-space: nowrap;
+}
+.stat-card--command .stat-card__name {
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 .stat-card__empty {
 	font-size: 25px;

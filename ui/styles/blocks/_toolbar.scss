@@ -5,4 +5,21 @@
 	gap: 10px;
 	flex-wrap: wrap;
 	margin-bottom: 20px;
+
+	&--sticky {
+		position: sticky;
+		top: -24px;
+		z-index: 5;
+		background: #181d20;
+		padding: 12px 0;
+		border-bottom: 1px solid $line;
+
+		@media screen and (max-width: 1100px) {
+			top: -20px;
+		}
+
+		@media screen and (max-width: 750px) {
+			top: -14px;
+		}
+	}
 }

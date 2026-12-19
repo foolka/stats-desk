@@ -211,6 +211,7 @@ async function main() {
 			return el.textContent.includes(`${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
 		})), true);
 		await page.screenshot({ path: path.join(output, "raids-local-time.png") });
+		await require("./test-sorting-ui.cjs")({ page, app, output });
 		await page.locator("#clear-filter").click();
 		await page.locator('[data-tab="users"]').click();
 		await page.locator('[data-viewer-vip="pixelalice"]').click();

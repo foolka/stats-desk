@@ -3,6 +3,7 @@ const BUILD = "__BUILD__",
 	client = Math.random().toString(36).slice(2);
 const preview = new URLSearchParams(location.search).get("preview") === "1";
 const board = document.getElementById("board"),
+	customPage = document.getElementById("summary-custom"),
 	cards = document.getElementById("cards"),
 	finale = document.getElementById("finale");
 let output = null,
@@ -51,41 +52,7 @@ function pixels(el, exit = false) {
 	}
 	requestAnimationFrame(frame);
 }
-// Build only the selected, already aggregated public blocks using text nodes.
-function makeCard(card) {
-	const el = document.createElement("section");
-	el.className = "stat-card";
-	const title = document.createElement("div");
-	title.className = "stat-card__title";
-	title.textContent = card.title;
-	el.append(title);
-	for (const row of card.rows) {
-		const line = document.createElement("div");
-		line.className = "stat-card__row";
-		if (row.avatar && /^https:\/\/static-cdn\.jtvnw\.net\//i.test(row.avatar)) {
-			const img = document.createElement("img");
-			img.className = "stat-card__image";
-			img.src = row.avatar;
-			img.alt = "";
-			line.append(img);
-		}
-		const name = document.createElement("div");
-		name.className = "stat-card__name";
-		name.textContent = row.name;
-		const value = document.createElement("div");
-		value.className = "stat-card__value";
-		value.textContent = row.value;
-		line.append(name, value);
-		el.append(line);
-	}
-	if (!card.rows.length) {
-		const empty = document.createElement("div");
-		empty.className = "stat-card__empty";
-		empty.textContent = "Пока нет данных";
-		el.append(empty);
-	}
-	return el;
-}
+// Apply the live timeline only in the browser source.
 function render() {
 	const shade = document.getElementById("shade");
 	shade.hidden = !output;
@@ -93,22 +60,49 @@ function render() {
 	const streakHost = document.getElementById("streaks");
 	streakHost.hidden = !streakOutput || Date.now() + offset >= streakOutput.expiresAt;
 	if (!streakHost.hidden && streakStamp !== streakOutput.id) {
-		StatsStreaks.render(streakHost, streakOutput.rows, streakOutput.style);
+		StatsStreaks.render(streakHost, streakOutput.rows, streakOutput.style, streakOutput);
 		streakStamp = streakOutput.id;
 		pixels(streakHost);
 	}
-	if (streakHost.hidden) streakStamp = "";
+	if (streakHost.hidden) {
+		if (streakStamp) streakHost.replaceChildren();
+		streakStamp = "";
+	}
 	if (!output) {
 		board.hidden = true;
+		customPage.hidden = true;
+		if (customPage.childElementCount) customPage.replaceChildren();
 		finale.hidden = true;
+		if (finale.childElementCount) finale.replaceChildren();
 		cards.replaceChildren();
 		stamp = "";
 		return;
 	}
 	const state = StatsTimeline.timeline(Date.now() + offset - output.startedAt, output.cards.length),
 		next = output.id + ":" + state.cycle;
-	board.hidden = !state.visible;
-	if (!state.finale) finale.hidden = true;
+	const custom = state.visible && !!StatsTemplates.active(output.style.summaryTemplate);
+	board.hidden = !state.visible || custom;
+	customPage.hidden = !custom;
+	if (!custom && customPage.childElementCount) customPage.replaceChildren();
+	if (!state.finale && !finale.hidden) {
+		finale.hidden = true;
+		finale.replaceChildren();
+	}
+	if (custom) {
+		if (stamp !== next) {
+			cards.replaceChildren();
+			customPage.replaceChildren();
+			const page = output.cards.slice(state.page * 3, state.page * 3 + 3);
+			StatsTemplates.summary(customPage, output.style, output.title, page, state.page + 1, Math.ceil(output.cards.length / 3), state.phase);
+			stamp = next;
+		}
+		const frame = customPage.firstElementChild;
+		if (state.leaving && !frame.dataset.exit) {
+			frame.dataset.exit = "1";
+			pixels(frame, true);
+		}
+		return;
+	}
 	if (state.finale) {
 		if (stamp !== next) {
 			stamp = next;
@@ -120,26 +114,8 @@ function render() {
 	}
 	if (stamp !== next) {
 		stamp = next;
-		cards.replaceChildren(...output.cards.slice(state.page * 3, state.page * 3 + 3).map(makeCard));
-		document.getElementById("heading").textContent = output.title;
-		document.getElementById("page").textContent = `${state.page + 1} / ${Math.ceil(output.cards.length / 3)}`;
-		board.style.setProperty("--accent", output.style.accent);
-		board.style.setProperty(
-			"--background",
-			output.style.background +
-				Math.round(output.style.opacity * 2.55)
-					.toString(16)
-					.padStart(2, "0"),
-		);
-		board.style.setProperty("--size", output.style.fontSize + "px");
-		const width = 1920 * (output.style.summaryWidth ?? 82) / 100;
-		board.style.width = width + "px";
-		board.style.left = (1920 - width) / 2 + "px";
-		for (const el of cards.querySelectorAll(".stat-card__name")) {
-			let size = output.style.fontSize;
-			while ((el.scrollHeight > 55 || el.scrollWidth > el.clientWidth) && size > 16)
-				el.style.fontSize = --size + "px";
-		}
+		StatsSummary.render(board, output.style, output.title,
+			output.cards.slice(state.page * 3, state.page * 3 + 3), state.page + 1, Math.ceil(output.cards.length / 3));
 	}
 	[...cards.children].forEach((el, i) => {
 		if (state.leaving && !el.dataset.exit) {

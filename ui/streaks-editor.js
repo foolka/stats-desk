@@ -1,8 +1,7 @@
 const StreaksEditor = (() => {
 	let observer;
-	// Keep the preview disconnected from OBS and the collection database.
-	function markup(state, { esc, icon, table, person, date, count }) {
-		const s = state.settings.streaks;
+	// Both types of timed top ten use the same positioning and style controls.
+	function controls(s, esc, hasRows, custom = false) {
 		const number = (key, label, min, max) => `
 			<label class="b-field">${label}
 				<input class="b-input" name="${key}" type="number" min="${min}" max="${max}" value="${s[key]}" required>
@@ -12,17 +11,10 @@ const StreaksEditor = (() => {
 				<input class="b-input b-input--color" name="${key}" type="color" value="${s[key]}">
 			</label>`;
 		return `
-			<div class="b-toolbar">
-				<button class="b-button b-button--primary" id="show-streaks">${icon("play")}Показать топ-10</button>
-				<button class="b-button" id="hide-streaks">${icon("square")}Скрыть стрики</button>
-				<span class="b-tag">${state.source.streakVisible ? "Показ включён" : "Скрыт"}</span>
-			</div>
-			<div class="b-notice">Серии посещений, которыми зрители поделились в Twitch. Неизвестные изменения между сообщениями не учитываются.</div>
-			<form id="streaks-form">
 				<section class="b-section">
-					<h2 class="b-heading">Команда для всех зрителей</h2>
+					<h2 class="b-heading">${custom ? "Показ топа в OBS" : "Команда для всех зрителей"}</h2>
 					<div class="b-form-grid">
-						<label class="b-field">Команда<input class="b-input" name="command" value="${esc(s.command)}" maxlength="31" required></label>
+						<label class="b-field">${custom ? "Команда показа" : "Команда"}<input class="b-input" name="command" value="${esc(s.command)}" maxlength="31" required></label>
 						<label class="b-check"><input class="b-check__input" name="enabled" type="checkbox" ${s.enabled ? "checked" : ""}>Разрешить вызов из чата</label>
 						${number("duration", "Длительность показа, сек.", 5, 300)}
 						${number("cooldown", "Общий откат команды, сек. · 0 без отката", 0, 3600)}
@@ -32,10 +24,10 @@ const StreaksEditor = (() => {
 					<h2 class="b-heading">Расположение · 1920 × 1080</h2>
 					<div class="b-streak-preview" id="streak-preview">
 						<div class="b-streak-preview__scene" id="streak-scene">
-							<div class="streak-board b-streak-preview__board" id="streak-board" tabindex="0" role="group" aria-label="Положение топа стриков" title="Переместить топ стриков"></div>
+							<div class="streak-board b-streak-preview__board" id="streak-board" tabindex="0" role="group" aria-label="Положение топа" title="Переместить топ"></div>
 						</div>
 					</div>
-					<div class="b-muted b-spaced">${state.streaks.length ? "Предпросмотр последних полученных данных" : "Предпросмотр: пример без записи в базу"}</div>
+					<div class="b-muted b-spaced" id="preview-note">${hasRows ? "Предпросмотр последних полученных данных" : "Предпросмотр: пример без записи в базу"}</div>
 					<div class="b-form-grid">
 						${number("scale", "Масштаб всего окна, %", 25, 200)}
 						${number("x", "Позиция X", 0, 1920)}
@@ -45,7 +37,7 @@ const StreaksEditor = (() => {
 					</div>
 				</section>
 				<section class="b-section">
-					<h2 class="b-heading">Оформление стриков</h2>
+					<h2 class="b-heading">${custom ? "Оформление топа" : "Оформление стриков"}</h2>
 					<div class="b-form-grid">
 						<label class="b-field">Заголовок<input class="b-input" name="title" value="${esc(s.title)}" maxlength="60" required></label>
 						<label class="b-check"><input class="b-check__input" type="checkbox" name="avatars" ${s.avatars ? "checked" : ""}>Аватарки</label>
@@ -56,24 +48,44 @@ const StreaksEditor = (() => {
 						${number("border", "Толщина обводки", 0, 8)}
 						${number("radius", "Скругление", 0, 40)}
 					</div>
-				</section>
+					${TemplateEditor.markup("board", s.template)}
+				</section>`;
+	}
+	// Keep the preview disconnected from OBS and the collection database.
+	function markup(state, { esc, icon, statsTable, person, date, count }) {
+		const s = state.settings.streaks;
+		return `
+			<div class="b-toolbar b-toolbar--sticky">
+				<button class="b-button b-button--primary" type="submit" form="streaks-form">${icon("save")}Сохранить</button>
+				<button class="b-button" id="show-streaks">${icon("play")}Показать топ-10</button>
+				<button class="b-button" id="hide-streaks">${icon("square")}Скрыть стрики</button>
+				<span class="b-tag">${state.source.streakVisible ? "Показ включён" : "Скрыт"}</span>
+			</div>
+			<div class="b-notice">Серии посещений, которыми зрители поделились в Twitch. Неизвестные изменения между сообщениями не учитываются.</div>
+			<form id="streaks-form">
+				${controls(s, esc, state.streaks.length)}
 				<div class="b-form-actions"><button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить</button></div>
 			</form>
 			<section class="b-section">
 				<h2 class="b-heading">Последние полученные стрики · ${state.streaks.length}</h2>
-				${table(["Зритель", "Эфиров подряд", "Лучший известный", "Получено"], state.streaks.map((u) => [person(u), count(u.streak), count(u.best), date(u.observed)]))}
+				${statsTable(
+					"streaks", { name: "Зритель", streak: "Эфиров подряд", best: "Лучший известный", observed: "Получено" },
+					state.streaks, (u) => [person(u), count(u.streak), count(u.best), date(u.observed)],
+				)}
 			</section>`;
 	}
 	// Drag and keyboard movement use original 1920x1080 coordinates, not CSS pixels.
-	function bind(state, { call, refresh, notify, drafts }) {
-		observer?.disconnect();
-		const form = document.getElementById("streaks-form");
-		if (!form) return;
+	function previewBoard(form, rows, info) {
 		const preview = document.getElementById("streak-preview"), scene = document.getElementById("streak-scene"), board = document.getElementById("streak-board");
-		const rows = state.streaks.length ? state.streaks : Array.from({ length: 10 }, (_, i) => ({ name: "Зритель " + (i + 1), streak: 50 - i * 3 }));
 		let drag;
-		const read = () => StatsStreaks.settings({ ...Object.fromEntries(new FormData(form)), enabled: form.elements.enabled.checked, avatars: form.elements.avatars.checked });
-		const render = () => StatsStreaks.render(board, rows, read());
+		const draw = TemplateEditor.bind(form, "board");
+		board.addEventListener("avatarsready", draw);
+		const read = () => StatsStreaks.settings({ ...Object.fromEntries(new FormData(form)), template: TemplateEditor.read(form), enabled: form.elements.enabled.checked, avatars: form.elements.avatars.checked });
+		const render = () => {
+			if (!form.isConnected) return;
+			StatsStreaks.render(board, rows(), read(), info?.());
+			draw();
+		};
 		const clamp = () => {
 			const s = read();
 			form.elements.x.value = s.x;
@@ -84,7 +96,12 @@ const StreaksEditor = (() => {
 		observer = new ResizeObserver(resize);
 		observer.observe(preview);
 		resize();
-		form.oninput = render;
+		let typing;
+		form.oninput = event => {
+			clearTimeout(typing);
+			if (event.target.tagName === "TEXTAREA") typing = setTimeout(render, 150);
+			else render();
+		};
 		form.onchange = () => { clamp(); render(); };
 		board.onpointerdown = (e) => {
 			if (e.button !== 0) return;
@@ -111,6 +128,15 @@ const StreaksEditor = (() => {
 			form.elements.y.value = s.y + delta[1] * step;
 			clamp(); render();
 		};
+		return { read, render };
+	}
+	// Save and display the Twitch streaks independently of custom rankings.
+	function bind(state, { call, refresh, notify, drafts }) {
+		observer?.disconnect();
+		const form = document.getElementById("streaks-form");
+		if (!form) return;
+		const rows = state.streaks.length ? state.streaks : Array.from({ length: 10 }, (_, i) => ({ name: "Зритель " + (i + 1), streak: 50 - i * 3 }));
+		const { read } = previewBoard(form, () => rows);
 		const save = async () => {
 			if (!form.reportValidity()) return false;
 			if (!/^![\p{L}\p{N}_-]{1,30}$/u.test(form.elements.command.value.trim())) throw Error("Команда начинается с ! и не содержит пробелов.");
@@ -133,5 +159,5 @@ const StreaksEditor = (() => {
 			catch (err) { notify(err.message, true); }
 		};
 	}
-	return { markup, bind };
+	return { markup, bind, controls, previewBoard };
 })();

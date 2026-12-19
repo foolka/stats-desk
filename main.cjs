@@ -77,17 +77,19 @@ function changed() {
 	}, 500);
 }
 function state(query = {}) {
+	const editor = query.overlayOnly === true;
 	return {
 		version: require("./package.json").version,
 		demo: isolated,
 		settings: store.settings(),
-		report: engine.report(query),
-		streaks: engine.streaks(),
+		commandIssues: editor ? [] : engine.commandIssues({ sessionId: engine.current?.sessionId || engine.sessions()[0]?.id }),
+		report: editor ? engine.reportHeader() : engine.report(query),
+		streaks: editor ? [] : engine.streaks(),
 		auth: auth.view(),
 		twitch: { status: twitch.status, subscriptions: twitch.subscriptions },
 		source: overlay.view(),
 		recovery: recovery.view(),
-		history: store.history(),
+		history: editor ? [] : store.history(),
 		profile,
 		channel: store.meta("channel"),
 		now: Date.now(),
@@ -208,11 +210,18 @@ async function start() {
 		roleDate: (v) => engine.manualRoleDate(v),
 		ignoreWord: (word) => engine.ignoreWord(word),
 		showOverlay: (q) => overlay.show(q),
+		previewSummary: (q) => overlay.previewSummary(q),
 		toggleLiveSummary: () => overlay.toggleLiveSummary(),
 		showFinale: () => overlay.showFinale(),
 		hideOverlay: () => overlay.hide(),
 		showStreaks: () => overlay.showStreaks(),
 		hideStreaks: () => overlay.hideStreaks(),
+		commandRows: (trigger) => {
+			const rule = store.settings().commands.find(c => c.trigger === trigger);
+			return rule ? engine.commandRows(rule) : [];
+		},
+		showCommand: (trigger) => overlay.showCommand(trigger),
+		hideCommand: () => overlay.hideCommand(),
 		copyUrl: () => clipboard.writeText(overlay.url()),
 		preview: () => shell.openExternal(overlay.url().replace("/overlay#", "/overlay?preview=1#")),
 		obsAuto: (enabled) => {
@@ -271,7 +280,8 @@ async function start() {
 				throw Error("Untrusted frame");
 			try {
 				const value = await fn(input);
-				if (name !== "state") changed();
+				// A preview is a read. Notifying its own listener would start a refresh loop.
+				if (name !== "state" && name !== "previewSummary") changed();
 				return { ok: true, value };
 			} catch (e) {
 				return { ok: false, error: e.message };

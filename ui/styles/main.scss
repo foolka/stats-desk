@@ -10,6 +10,7 @@
 @use "blocks/check";
 @use "blocks/checkbox-grid";
 @use "blocks/columns";
+@use "blocks/command";
 @use "blocks/details";
 @use "blocks/dialog";
 @use "blocks/emotes";
@@ -45,6 +46,7 @@
 @use "blocks/table";
 @use "blocks/table-wrap";
 @use "blocks/tag";
+@use "blocks/template";
 @use "blocks/titlebar";
 @use "blocks/toast";
 @use "blocks/toolbar";

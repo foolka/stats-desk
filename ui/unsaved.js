@@ -4,6 +4,7 @@ const StatsUnsaved = (() => {
 		"settings-form": "Настройки",
 		"overlay-form": "Оверлей OBS",
 		"streaks-form": "Стрики",
+		"command-form": "Команды",
 		"finale-form": "Экран «Спасибо»",
 	};
 	let baseline = new Map();
@@ -41,6 +42,15 @@ const StatsUnsaved = (() => {
 		return snapshot().filter(item => baseline.has(item.key) && !equal(item.value, baseline.get(item.key))).map(item => ({ ...item, previous: baseline.get(item.key) }));
 	}
 
+	// Update ranks after drag, keyboard buttons or draft restoration.
+	function numberBlocks(list) {
+		[...list.children].forEach((row, index, rows) => {
+			row.querySelector(".b-block-order__number").textContent = index + 1;
+			row.querySelector('[data-block-move="-1"]').disabled = index === 0;
+			row.querySelector('[data-block-move="1"]').disabled = index === rows.length - 1;
+		});
+		list.dispatchEvent(new Event("orderchange"));
+	}
 	// Preserve pending values across polling, filters and completed role actions.
 	function mount(drafts = []) {
 		const fields = snapshot();
@@ -53,11 +63,7 @@ const StatsUnsaved = (() => {
 					const row = [...field.element.children].find(el => el.dataset.blockKey === key);
 					if (row) field.element.append(row);
 				}
-				[...field.element.children].forEach((row, index, rows) => {
-					row.querySelector(".b-block-order__number").textContent = index + 1;
-					row.querySelector('[data-block-move="-1"]').disabled = index === 0;
-					row.querySelector('[data-block-move="1"]').disabled = index === rows.length - 1;
-				});
+				numberBlocks(field.element);
 			} else if (field.element.type === "checkbox") field.element.checked = draft.value;
 			else field.element.value = draft.value;
 		}
@@ -75,5 +81,5 @@ const StatsUnsaved = (() => {
 		item.element.scrollIntoView({ block: "center" });
 		item.element.focus({ preventScroll: true });
 	}
-	return { snapshot, changes, mount, accept, clear, focus };
+	return { snapshot, changes, mount, accept, clear, focus, numberBlocks };
 })();

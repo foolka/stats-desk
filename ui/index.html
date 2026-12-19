@@ -5,10 +5,11 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta
 			http-equiv="Content-Security-Policy"
-			content="default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src about:"
+			content="default-src 'self'; img-src 'self' data: https://static-cdn.jtvnw.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src https://static-cdn.jtvnw.net; frame-src about:"
 		/>
 		<title>Stats Desk</title>
 		<link rel="stylesheet" href="style.css" />
+		<link rel="stylesheet" href="../overlay/source.css" />
 		<link rel="stylesheet" href="../overlay/streaks.css" />
 		<link rel="stylesheet" href="../overlay/arcade.css" />
 		<link rel="stylesheet" href="../overlay/finale.css" />
@@ -93,15 +94,20 @@
 				<h2 class="b-dialog__title" id="modal-title"></h2>
 				<div class="b-dialog__body" id="modal-body"></div>
 				<div class="b-dialog__actions">
-					<button class="b-button" value="cancel">Отмена</button>
+					<button class="b-button" value="cancel" formnovalidate>Отмена</button>
 					<button class="b-button b-button--primary" id="modal-ok" value="confirm">Подтвердить</button>
 				</div>
 			</form>
 		</dialog>
 		<script src="vendor/lucide.js"></script>
 		<script src="roles.js"></script>
+		<script src="../overlay/templates.js"></script>
+		<script src="../overlay/summary.js"></script>
+		<script src="template-examples.js"></script>
+		<script src="template-editor.js"></script>
 		<script src="../overlay/streaks.js"></script>
 		<script src="streaks-editor.js"></script>
+		<script src="commands-editor.js"></script>
 		<script src="../overlay/finale.js"></script>
 		<script src="finale-editor.js"></script>
 		<script src="unsaved.js"></script>

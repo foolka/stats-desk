@@ -1,38 +1,64 @@
 @use "../variables" as *;
 .b-table {
+	--table-inset: 14px;
 	width: 100%;
 	border-collapse: collapse;
 	text-align: left;
+	@media screen and (max-width: 1200px) {
+		--table-inset: 8px;
+	}
 	&__th {
+		position: relative;
 		font-size: 12px;
 		color: $muted;
 		font-weight: 500;
-		padding: 12px 14px;
+		padding: 0;
 		border-bottom: 1px solid #596765;
-		vertical-align: top;
+		vertical-align: middle;
+		&[aria-sort="ascending"],
+		&[aria-sort="descending"] {
+			color: $accent;
+		}
 	}
 	&__sort {
-		display: inline-flex;
+		display: flex;
+		box-sizing: border-box;
+		width: 100%;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
 		border: 0;
 		border-radius: 3px;
-		padding: 4px 0;
+		padding: 12px var(--table-inset);
 		background: transparent;
 		color: inherit;
 		font: inherit;
+		text-align: left;
 		cursor: pointer;
+		&::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+		}
 		&:hover {
 			color: $accent;
+			background: #7cdbc40c;
+		}
+		&:active {
+			background: #7cdbc421;
 		}
 		&:active,
 		&:focus-visible {
 			outline: 2px solid $accent;
-			outline-offset: 3px;
+			outline-offset: -2px;
 		}
 	}
+	&__sort-icon {
+		flex: 0 0 14px;
+		width: 14px;
+		height: 14px;
+	}
 	&__td {
-		padding: 13px 14px;
+		padding: 13px var(--table-inset);
 		border-bottom: 1px solid #344144;
 		font-size: 13px;
 		overflow-wrap: anywhere;

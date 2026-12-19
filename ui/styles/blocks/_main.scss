@@ -1,6 +1,9 @@
 @use "../variables" as *;
 .b-main {
 	overflow: auto;
+	&:has(.b-toolbar--sticky) {
+		scroll-padding-top: 76px;
+	}
 	padding: 24px 30px 40px;
 	min-width: 0;
 	scrollbar-color: #60716e #20282b;

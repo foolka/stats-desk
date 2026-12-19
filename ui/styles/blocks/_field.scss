@@ -1,5 +1,9 @@
 @use "../variables" as *;
 .b-field {
+	&[hidden] {
+		display: none;
+	}
+
 	display: flex;
 	flex-direction: column;
 	gap: 7px;

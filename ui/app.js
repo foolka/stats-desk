@@ -20,6 +20,7 @@ const sections = [
 	["unfollows", "Отписки и возвраты", "user-minus"],
 	["gifts", "Подарки", "gift"],
 	["streaks", "Стрики", "flame"],
+	["commands", "Команды", "terminal"],
 	["roles", "Роли", "shield-check"],
 	["overlay", "Оверлей OBS", "monitor"],
 	["finale", "Экран «Спасибо»", "party-popper"],
@@ -40,16 +41,62 @@ const blockNames = {
 let state,
 	tab = "overview",
 	search = "",
-	sort = "messages",
 	roleFilter = "",
 	followSearch = "",
 	roleColumns = StatsRoles.defaults(),
 	onlineOnly = false,
 	page = 0,
 	pending = false,
+	refreshId = 0,
 	liveSummaryBusy = false,
 	toastTimer,
 	pinState = "";
+// Keep a separate selection for each table, including tables on the same tab.
+const orders = {
+	users: { sort: "messages", direction: "desc" },
+	words: { sort: "count", direction: "desc" },
+	emotes: { sort: "count", direction: "desc" },
+	raidsIn: { sort: "viewers", direction: "desc" },
+	raidsOut: { sort: "viewers", direction: "desc" },
+	raidsInHistory: { sort: "at", direction: "desc" },
+	followers: { sort: "at", direction: "desc" },
+	unfollows: { sort: "at", direction: "desc" },
+	gifts: { sort: "at", direction: "desc" },
+	streaks: { sort: "streak", direction: "desc" },
+	connect: { sort: null, direction: "asc" },
+	history: { sort: "at", direction: "desc" },
+};
+const alphabetical = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
+const roleLabels = { vip: "VIP", moderator: "Модератор" };
+const followLabels = { follow: "Подписался", unfollow: "Отписался", refollow: "Подписался снова" };
+// First click puts the largest counts and newest events first.
+function firstDirection(key) {
+	return ["messages", "presence", "gifts", "last_seen", "count", "times", "viewers", "at", "amount", "detected", "streak", "best", "observed"].includes(key)
+		? "desc"
+		: "asc";
+}
+// Match displayed labels, but compare counts, seconds and timestamps before formatting.
+function sortValue(row, key) {
+	if (key === "name") return row.name || row.login;
+	if (key === "roles") return row.roles.map((role) => roleLabels[role]).join(", ") || null;
+	if (key === "kind") return followLabels[row.kind];
+	if (key === "active") return row.active ? "Подписан" : "Не подписан";
+	if (key === "last_seen") return row.last_seen || null;
+	return row[key];
+}
+// Stable ties preserve the report's secondary order. Missing values always go last.
+function sortedRows(id, rows) {
+	const { sort, direction } = orders[id];
+	if (!sort) return rows;
+	return rows.toSorted((a, b) => {
+		const left = sortValue(a, sort);
+		const right = sortValue(b, sort);
+		if (left == null || right == null) return Number(left == null) - Number(right == null);
+		const delta = typeof left === "number" ? left - right : alphabetical.compare(left, right);
+		return (direction === "asc" ? delta : -delta) ||
+			(id === "users" ? alphabetical.compare(a.login, b.login) : 0);
+	});
+}
 const count = (n) => Number(n || 0).toLocaleString("ru"),
 	date = (n, seconds = false) =>
 		n
@@ -67,20 +114,34 @@ const duration = (n) =>
 const icon = (name) => `<i data-lucide="${name}"></i>`;
 // Keep enabled blocks and their display order independent.
 function summaryBlocks(s) {
+	const custom = new Map(s.commandBlocks.map(b => ["command:" + b.trigger, b]));
+	const names = { ...blockNames };
+	for (const [key, b] of custom) {
+		const title = b.title === "Топ-10 · " + b.trigger ? "" : b.title + " · ";
+		names[key] = esc(title + b.trigger + " · топ-" + b.limit);
+	}
 	return `<section class="b-section">
 		<h2 class="b-heading">Блоки статистики</h2>
+		<div id="summary-issues" hidden></div>
 		<ol class="b-block-order" id="block-order">
 			${s.blockOrder.map((key, index) => `
 				<li class="b-block-order__item" data-block-key="${key}">
+					<span class="b-block-order__grip" title="Перетащить: ${names[key]}" aria-hidden="true">${icon("grip-vertical")}</span>
 					<span class="b-block-order__number">${index + 1}</span>
 					<label class="b-check b-block-order__choice">
 						<input class="b-check__input" type="checkbox" name="block" value="${key}" ${s.blocks.includes(key) ? "checked" : ""}>
-						${blockNames[key]}
+						${names[key]}
 					</label>
-					<button class="b-icon" type="button" data-block-move="-1" title="Поднять: ${blockNames[key]}" aria-label="Поднять: ${blockNames[key]}" ${index === 0 ? "disabled" : ""}>${icon("arrow-up")}</button>
-					<button class="b-icon" type="button" data-block-move="1" title="Опустить: ${blockNames[key]}" aria-label="Опустить: ${blockNames[key]}" ${index === s.blockOrder.length - 1 ? "disabled" : ""}>${icon("arrow-down")}</button>
+					${custom.has(key) ? `
+						<button class="b-icon" type="button" data-edit-command="${custom.get(key).trigger}" title="Настроить блок" aria-label="Настроить блок">${icon("pencil")}</button>
+						<button class="b-icon b-icon--danger" type="button" data-drop-command="${custom.get(key).trigger}" title="Убрать из итогов" aria-label="Убрать из итогов">${icon("trash-2")}</button>` : ""}
+					<button class="b-icon" type="button" data-block-move="-1" title="Поднять: ${names[key]}" aria-label="Поднять: ${names[key]}" ${index === 0 ? "disabled" : ""}>${icon("arrow-up")}</button>
+					<button class="b-icon" type="button" data-block-move="1" title="Опустить: ${names[key]}" aria-label="Опустить: ${names[key]}" ${index === s.blockOrder.length - 1 ? "disabled" : ""}>${icon("arrow-down")}</button>
 				</li>`).join("")}
 		</ol>
+		<div class="b-form-actions">
+			<button class="b-button" id="add-command-block" type="button">${icon("plus")}Команда в итогах</button>
+		</div>
 	</section>`;
 }
 // Only official avatar URLs are rendered; all names and event text are escaped.
@@ -164,6 +225,32 @@ function vipSlotsPanel(slots) {
 		<button class="b-icon" type="submit" title="Сохранить лимит VIP" aria-label="Сохранить лимит VIP">${icon("save")}</button>
 	</form>`;
 }
+// Use native buttons for pointer, Enter and Space, including the existing role filters.
+function sortHeaders(id, columns) {
+	const order = id === "roles" ? roleColumns : orders[id];
+	return Object.entries(columns).map(([key, label]) => {
+		const active = order.sort === key;
+		const arrow = active ? (order.direction === "asc" ? "arrow-up" : "arrow-down") : "arrow-up-down";
+		return `
+			<button
+				type="button"
+				class="b-table__sort"
+				id="sort-${id}-${key}"
+				data-sort-table="${id}"
+				data-sort-key="${key}"
+				${id === "roles" ? `data-role-sort="${key}"` : ""}
+				aria-label="Сортировать: ${esc(label)}"
+			>
+				${esc(label)}
+				<i class="b-table__sort-icon" data-lucide="${arrow}" aria-hidden="true"></i>
+			</button>`;
+	});
+}
+// Render tables without pagination using the original data, not the HTML cells.
+function statsTable(id, columns, rows, cells) {
+	return table(sortHeaders(id, columns), sortedRows(id, rows).map(cells));
+}
+// Viewer pagination and role filters supply their own visible rows.
 function table(head, rows, filters = [], rowClasses = []) {
 	if (!rows.length && !filters.length) return empty();
 	return `
@@ -183,14 +270,9 @@ function table(head, rows, filters = [], rowClasses = []) {
 }
 // Each data column has its own filter; actions only reset the local view.
 function rolesTable(rows) {
-	const header = (key, label) =>
-		`<button class="b-table__sort" data-role-sort="${key}" aria-label="Сортировать: ${label}">${label}${icon(roleColumns.sort === key ? (roleColumns.direction === "asc" ? "arrow-up" : "arrow-down") : "arrow-up-down")}</button>`;
 	return table(
 		[
-			header("login", "Пользователь"),
-			header("role", "Роль"),
-			header("days", "Срок"),
-			header("granted", "Дата выдачи"),
+			...sortHeaders("roles", { login: "Пользователь", role: "Роль", days: "Срок", granted: "Дата выдачи" }),
 			"",
 		],
 		StatsRoles.select(rows, roleColumns, state.now).map((u) => [
@@ -269,11 +351,16 @@ async function toggleLiveSummary() {
 		updateLiveSummary();
 	}
 }
-async function refresh(force = false) {
-	if (pending) return;
+// Explicit filter changes supersede background reads, even during a slow refresh.
+async function refresh(force = false, destination) {
+	if (pending && !force) return;
+	const id = ++refreshId;
 	pending = true;
 	try {
-		state = await call("state", query());
+		const result = await call("state", (destination ?? tab) === "overlay" ? { overlayOnly: true } : query());
+		if (id !== refreshId) return;
+		if (destination) tab = destination;
+		state = result;
 		updateLiveSummary();
 		$("version").textContent =
 			(state.demo ? "DEMO " : "") + state.version;
@@ -307,14 +394,22 @@ async function refresh(force = false) {
 					.join("");
 		if ($("session").innerHTML !== options) {
 			$("session").innerHTML = options;
-			$("session").value = selected || "all";
+			$("session").value = state.report.sessions.some(s => s.id === selected) ? selected : "all";
 		}
 		$("coverage").textContent = state.demo
 			? "Демонстрационные данные. Рабочий канал и OBS не изменяются."
 			: `Сбор с ${date(state.report.collectedSince)}. Время в чате приблизительное, не время просмотра. Пропуски связи не засчитываются.`;
+		// Keep both the native board and the sandboxed frame mounted during live updates.
+		if (tab === "overlay" && !force && $("overlay-form") && selected === $("session").value) {
+			$("summary-status").textContent = state.source.visible ? "Показ включён" : "Скрыт";
+			$("recovery-status").textContent = state.recovery.status;
+			icons();
+			return;
+		}
 		if (
 			force ||
-			(!StatsUnsaved.changes().length &&
+			selected !== $("session").value ||
+			(!$("block-order")?.hasAttribute("data-dragging") && !StatsUnsaved.changes().length &&
 				!$("modal").open &&
 				!["INPUT", "TEXTAREA", "SELECT"].includes(
 					document.activeElement?.tagName,
@@ -323,17 +418,18 @@ async function refresh(force = false) {
 			render();
 		icons();
 	} catch (e) {
-		notify(e.message, true);
+		if (id === refreshId) notify(e.message, true);
 	} finally {
-		pending = false;
+		if (id === refreshId) pending = false;
 	}
 }
 function render() {
 	const drafts = StatsUnsaved.changes();
+	const focusedHeader = document.activeElement?.closest(".b-table__sort")?.id;
 	const r = state.report,
 		s = state.settings;
 	$("title").textContent = sections.find((x) => x[0] === tab)[1];
-	$("filters").hidden = ["roles", "streaks", "connect", "settings", "history"].includes(
+	$("filters").hidden = ["roles", "streaks", "commands", "connect", "settings", "history"].includes(
 		tab,
 	);
 	document
@@ -357,7 +453,7 @@ function render() {
 			(u) => duration(u.presence),
 		)}</div><div class="b-highlights"><section class="b-highlight"><span class="b-muted">Слово периода</span>${r.words[0] ? wordButton(r.words[0], true) : '<strong class="b-highlight__word">Пока нет</strong>'}<span>${r.words[0] ? count(r.words[0].count) + " упоминаний" : ""}</span></section><section class="b-highlight"><span class="b-muted">Топ смайликов</span><div class="b-emotes">${r.emotes.map((e) => `<span class="b-emotes__item">${e.image ? `<img class="b-emotes__image" src="${esc(e.image)}" alt="${esc(e.label)}">` : `<strong>${esc(e.label)}</strong>`}<small>${count(e.count)}</small></span>`).join("") || "Пока нет"}</div></section></div>`;
 	} else if (tab === "users") {
-		let users = r.users.filter(
+		const users = sortedRows("users", r.users.filter(
 			(u) =>
 				(!search ||
 					(u.login + " " + u.name)
@@ -365,18 +461,30 @@ function render() {
 						.includes(search.toLowerCase())) &&
 				(!roleFilter || u.roles.includes(roleFilter)) &&
 				(!onlineOnly || u.online),
-		);
-		users.sort((a, b) =>
-			sort === "login"
-				? a.login.localeCompare(b.login)
-				: b[sort] - a[sort] || a.login.localeCompare(b.login),
-		);
+		));
 		page = Math.min(page, Math.max(0, Math.ceil(users.length / 100) - 1));
 		const visibleUsers = users.slice(page * 100, page * 100 + 100);
 		const attendanceLabel = r.sessionSeconds !== null ? "Эфир" :
 			$("from").value || $("to").value ? "Эфиры за период" : "Эфиры за всё время";
 		html =
-			`<div class="b-toolbar"><input class="b-input b-input--search" id="search" placeholder="Найти зрителя" value="${esc(search)}"><select class="b-input b-input--select" id="sort"><option value="messages">По сообщениям</option><option value="presence">По времени в чате</option><option value="gifts">По подаркам</option><option value="login">По нику</option></select><select class="b-input b-input--select" id="role-filter"><option value="">Все роли</option><option value="vip">VIP</option><option value="moderator">Модераторы</option></select><label class="b-check"><input class="b-check__input" type="checkbox" id="online-only" ${onlineOnly ? "checked" : ""}>В чате сейчас</label></div>` +
+			`
+			<div class="b-toolbar">
+				<input class="b-input b-input--search" id="search" placeholder="Найти зрителя" value="${esc(search)}">
+				<select class="b-input b-input--select" id="sort" aria-label="Сортировка зрителей">
+					<option value="messages">По сообщениям</option>
+					<option value="presence">По времени в чате</option>
+					<option value="gifts">По подаркам</option>
+					<option value="login">По нику</option>
+					<option value="roles">По ролям</option>
+					<option value="last_seen">По последнему наблюдению</option>
+				</select>
+				<select class="b-input b-input--select" id="role-filter">
+					<option value="">Все роли</option>
+					<option value="vip">VIP</option>
+					<option value="moderator">Модераторы</option>
+				</select>
+				<label class="b-check"><input class="b-check__input" type="checkbox" id="online-only" ${onlineOnly ? "checked" : ""}>В чате сейчас</label>
+			</div>` +
 			(r.periodSeconds > 0 ? `
 				<div class="b-attendance">
 					<span>${attendanceLabel}: ${duration(r.periodSeconds)}</span>
@@ -385,14 +493,14 @@ function render() {
 					<span class="b-attendance__band b-attendance__band--high">От 60%</span>
 				</div>` : "") +
 			table(
-				[
-					"Зритель",
-					"Сообщения",
-					"Время в чате",
-					"Подарки",
-					"Роли",
-					"Последнее наблюдение",
-				],
+				sortHeaders("users", {
+					login: "Зритель",
+					messages: "Сообщения",
+					presence: "Время в чате",
+					gifts: "Подарки",
+					roles: "Роли",
+					last_seen: "Последнее наблюдение",
+				}),
 				visibleUsers.map((u) => [
 					person(u) + (u.online ? '<span class="b-tag">В чате</span>' : ""),
 					count(u.messages),
@@ -401,7 +509,7 @@ function render() {
 					u.roles
 						.map(
 							(k) =>
-								`<span class="b-tag">${k === "vip" ? "VIP" : "Модератор"}</span>`,
+								`<span class="b-tag">${roleLabels[k]}</span>`,
 						)
 						.join(""),
 					date(u.last_seen),
@@ -411,48 +519,56 @@ function render() {
 			) +
 			`<div class="b-pager"><button class="b-icon" id="prev-page" title="Предыдущая страница">${icon("chevron-left")}</button><span>${page + 1} / ${Math.max(1, Math.ceil(users.length / 100))} · ${users.length} зрителей</span><button class="b-icon" id="next-page" title="Следующая страница">${icon("chevron-right")}</button></div>`;
 	} else if (tab === "words") {
-		html = `<div class="b-columns"><section><h2 class="b-heading">Популярные слова</h2>${table(
-			["Слово", "Упоминаний"],
-			r.words.map((w) => [wordButton(w), count(w.count)]),
-		)}</section><section><h2 class="b-heading">Топ-5 смайликов</h2>${table(
-			["Смайлик", "Использований"],
-			r.emotes.map((e) => [
+		html = `<div class="b-columns"><section><h2 class="b-heading">Популярные слова</h2>${statsTable(
+			"words", { label: "Слово", count: "Упоминаний" }, r.words,
+			(w) => [wordButton(w), count(w.count)],
+		)}</section><section><h2 class="b-heading">Топ-5 смайликов</h2>${statsTable(
+			"emotes", { label: "Смайлик", count: "Использований" }, r.emotes,
+			(e) => [
 				`${e.image ? `<img class="b-emotes__image" src="${esc(e.image)}" alt="">` : ""} ${esc(e.label)}`,
 				count(e.count),
-			]),
+			],
 		)}</section></div>`;
 	} else if (tab === "raids") {
-		html = `<div class="b-columns"><section><h2 class="b-heading">Кто рейдил нас</h2>${table(
-			["Канал", "Рейдов", "Привели зрителей"],
-			r.raidsIn.map((u) => [person(u), count(u.times), count(u.viewers)]),
-		)}</section><section><h2 class="b-heading">К кому рейдили мы</h2>${table(
-			["Канал", "Рейдов", "Отправлено зрителей"],
-			r.raidsOut.map((u) => [person(u), count(u.times), count(u.viewers)]),
-		)}</section></div>
+		const raidCells = (u) => [person(u), count(u.times), count(u.viewers)];
+		html = `
+			<div class="b-columns">
+				<section>
+					<h2 class="b-heading">Кто рейдил нас</h2>
+					${statsTable("raidsIn", { name: "Канал", times: "Рейдов", viewers: "Привели зрителей" }, r.raidsIn, raidCells)}
+				</section>
+				<section>
+					<h2 class="b-heading">К кому рейдили мы</h2>
+					${statsTable("raidsOut", { name: "Канал", times: "Рейдов", viewers: "Отправлено зрителей" }, r.raidsOut, raidCells)}
+				</section>
+			</div>
 			<section class="b-section b-section--following" id="raid-history">
 				<h2 class="b-heading">Входящие рейды · время ПК</h2>
-				${table(
-					["Когда", "Канал", "Привели зрителей"],
-					r.raidsInHistory.map((u) => [
+				${statsTable(
+					"raidsInHistory", { at: "Когда", name: "Канал", amount: "Привели зрителей" },
+					r.raidsInHistory, (u) => [
 						`<time datetime="${new Date(u.at).toISOString()}">${esc(date(u.at, true))}</time>`,
 						person(u),
 						count(u.amount),
-					]),
+					],
 				)}
 			</section>`;
 	} else if (tab === "followers") {
-		html = table(
-			["Новый фолловер", "Дата"],
-			r.followers.map((u) => [person(u), date(u.at)]),
+		html = statsTable(
+			"followers", { name: "Новый фолловер", at: "Дата" }, r.followers,
+			(u) => [person(u), date(u.at)],
 		);
 	} else if (tab === "unfollows") {
-		const names = { follow: "Подписался", unfollow: "Отписался", refollow: "Подписался снова" };
 		html = `<div class="b-toolbar"><input class="b-input b-input--search" id="follow-search" placeholder="Найти зрителя" value="${esc(followSearch)}" aria-label="Найти зрителя в истории отписок"></div>
 			<div class="b-muted">Последняя сверка: ${esc(date(r.followerSnapshotAt))}. Проверка раз в 5 минут. Точное время отписки Twitch не сообщает; указан промежуток обнаружения. Мгновенные уходы и возвраты могут быть пропущены.</div>` +
-			table(["Зритель", "Событие", "Когда", "Замечено", "Сейчас"], (r.followerChanges || []).filter(u => !followSearch || `${u.login} ${u.name}`.toLowerCase().includes(followSearch.toLowerCase())).map(u => [
-				person(u), esc(names[u.kind]), u.exact ? esc(date(u.at)) : u.since ? `${esc(date(u.since))} — ${esc(date(u.at))}` : `Замечено: ${esc(date(u.at))}`,
-				esc(date(u.detected)), u.active ? "Подписан" : "Не подписан",
-			]));
+			statsTable(
+				"unfollows", { name: "Зритель", kind: "Событие", at: "Когда", detected: "Замечено", active: "Сейчас" },
+				(r.followerChanges || []).filter(u => !followSearch || `${u.login} ${u.name}`.toLowerCase().includes(followSearch.toLowerCase())),
+				(u) => [
+					person(u), esc(followLabels[u.kind]), u.exact ? esc(date(u.at)) : u.since ? `${esc(date(u.since))} — ${esc(date(u.at))}` : `Замечено: ${esc(date(u.at))}`,
+					esc(date(u.detected)), u.active ? "Подписан" : "Не подписан",
+				],
+			);
 	} else if (tab === "gifts") {
 		html =
 			list(
@@ -461,12 +577,14 @@ function render() {
 				(u) => count(u.gifts),
 			) +
 			`<h2 class="b-heading">История подарков</h2>` +
-			table(
-				["От кого", "Подписок", "Дата"],
-				r.gifts.map((u) => [person(u), count(u.amount), date(u.at)]),
+			statsTable(
+				"gifts", { name: "От кого", amount: "Подписок", at: "Дата" }, r.gifts,
+				(u) => [person(u), count(u.amount), date(u.at)],
 			);
 	} else if (tab === "streaks") {
-		html = StreaksEditor.markup(state, { esc, icon, table, person, date, count });
+		html = StreaksEditor.markup(state, { esc, icon, statsTable, person, date, count });
+	} else if (tab === "commands") {
+		html = CommandEditor.markup(state, { esc, icon });
 	} else if (tab === "finale") {
 		html = FinaleEditor.markup(state, { esc, icon });
 	} else if (tab === "roles") {
@@ -475,10 +593,12 @@ function render() {
 			`<div class="b-toolbar"><button class="b-button b-button--primary" id="grant-role">${icon("user-plus")}Выдать роль</button><button class="b-button" id="sync-roles">${icon("refresh-cw")}Сверить с Twitch</button><span class="b-muted">Старые даты неизвестны, пока вы не укажете их вручную.</span></div>` +
 			rolesTable(r.roles);
 	} else if (tab === "overlay") {
-		html = `<div class="b-toolbar">
-			<button class="b-button b-button--primary" id="show-overlay">${icon("play")}Показать в OBS</button>
+		html = `<div class="b-toolbar b-toolbar--sticky">
+			<button class="b-button b-button--primary" id="save-overlay" form="overlay-form" type="submit">${icon("save")}Сохранить</button>
+			<button class="b-button" id="preview-summary" type="button">${icon("eye")}Предпросмотр</button>
+			<button class="b-button" id="show-overlay">${icon("play")}Показать в OBS</button>
 			<button class="b-button" id="hide-overlay">${icon("square")}Скрыть</button>
-			<span class="b-tag">${state.source.visible ? "Показ включён" : "Скрыт"}</span>
+			<span class="b-tag" id="summary-status">${state.source.visible ? "Показ включён" : "Скрыт"}</span>
 		</div>
 		${summaryBlocks(s)}
 		<form id="overlay-form" class="b-section">
@@ -491,16 +611,19 @@ function render() {
 				<label class="b-field">Общая ширина блоков, %<input class="b-input" type="number" name="summaryWidth" min="55" max="94" value="${s.summaryWidth}" required></label>
 				<label class="b-field">Затемнение всего слоя, %<input class="b-input" type="number" name="dimOpacity" min="0" max="100" value="${s.dimOpacity}"></label>
 			</div>
-			<button class="b-button" type="submit">${icon("save")}Сохранить оформление и порядок</button>
+			${TemplateEditor.markup("summary", s.summaryTemplate)}
+			<div class="b-form-actions">
+				<button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить оформление и порядок</button>
+			</div>
 		</form>
 		<section class="b-section">
 			<h2 class="b-heading">Браузерный источник · 1920 × 1080</h2>
 			<div class="b-url">
 				<input class="b-input" id="source-url" readonly value="${esc(state.source.url)}">
 				<button class="b-icon" id="copy-url" title="Скопировать URL">${icon("copy")}</button>
-				<button class="b-icon" id="preview" title="Открыть предпросмотр">${icon("external-link")}</button>
+				<button class="b-icon" id="preview" title="Открыть источник в браузере" aria-label="Открыть источник в браузере">${icon("external-link")}</button>
 			</div>
-			<div class="b-muted b-spaced">${esc(state.recovery.status)}</div>
+			<div class="b-muted b-spaced" id="recovery-status">${esc(state.recovery.status)}</div>
 			<div class="b-toolbar">
 				<button class="b-button" id="obs-detect">${icon("plug")}Подключить OBS</button>
 				<label class="b-check"><input class="b-check__input" id="obs-auto" type="checkbox" ${state.recovery.enabled ? "checked" : ""}>Автозащита источника</label>
@@ -516,16 +639,18 @@ function render() {
 		</section>`;
 	} else if (tab === "connect") {
 		const a = state.auth;
-		html = `<section class="b-section"><h2 class="b-heading">Twitch</h2><div class="b-account">${icon("twitch")}<strong>${esc(a.user ? "@" + a.user.login : "Вход владельцем канала")}</strong></div><div class="b-toolbar">${a.user ? '<button class="b-button" id="logout">Выйти из Twitch</button>' : '<button class="b-button b-button--primary" id="login">Войти через Twitch</button>'}</div>${a.pending ? `<div class="b-login-code">${esc(a.pending.code)}</div><button class="b-button b-button--primary" id="open-login">Открыть Twitch</button><button class="b-button" id="cancel-login">Отменить</button>` : ""}<div class="b-muted b-spaced">${esc(a.message)}</div></section><section class="b-section"><h2 class="b-heading">Источники данных</h2>${table(
-			["События", "Статус"],
-			Object.entries(state.twitch.subscriptions).map(([k, v]) => [
-				esc(k),
-				v === "ok"
-					? '<span class="b-tag">Подключено</span>'
-					: v === "error"
-						? '<span class="b-tag b-tag--error">Нет доступа</span>'
-						: "Ожидание",
-			]),
+		const statuses = { ok: "Подключено", error: "Нет доступа" };
+		html = `<section class="b-section"><h2 class="b-heading">Twitch</h2><div class="b-account">${icon("twitch")}<strong>${esc(a.user ? "@" + a.user.login : "Вход владельцем канала")}</strong></div><div class="b-toolbar">${a.user ? '<button class="b-button" id="logout">Выйти из Twitch</button>' : '<button class="b-button b-button--primary" id="login">Войти через Twitch</button>'}</div>${a.pending ? `<div class="b-login-code">${esc(a.pending.code)}</div><button class="b-button b-button--primary" id="open-login">Открыть Twitch</button><button class="b-button" id="cancel-login">Отменить</button>` : ""}<div class="b-muted b-spaced">${esc(a.message)}</div></section><section class="b-section"><h2 class="b-heading">Источники данных</h2>${statsTable(
+			"connect", { event: "События", status: "Статус" },
+			Object.entries(state.twitch.subscriptions).map(([event, value]) => ({
+				event, value, status: statuses[value] || "Ожидание",
+			})),
+			({ event, value, status }) => [
+				esc(event),
+				value === "ok" || value === "error"
+					? `<span class="b-tag${value === "error" ? " b-tag--error" : ""}">${esc(status)}</span>`
+					: esc(status),
+			],
 		)}</section>`;
 	} else if (tab === "settings") {
 		html = `
@@ -555,23 +680,21 @@ function render() {
 				<div class="b-muted" id="pin-status">${esc(pinState)}</div>
 			</section>`;
 	} else if (tab === "history") {
-		html = table(
-			["Время", "Событие", "Подробности"],
-			state.history.map((h) => [
-				date(h.at),
-				esc(h.code),
-				esc(
-					Object.entries(h.body)
-						.map(([k, v]) => `${k}: ${v}`)
-						.join(" · "),
-				),
-			]),
+		html = statsTable(
+			"history", { at: "Время", code: "Событие", details: "Подробности" },
+			state.history.map((h) => ({
+				at: h.at,
+				code: h.code,
+				details: Object.entries(h.body).map(([k, v]) => `${k}: ${v}`).join(" · "),
+			})),
+			(h) => [date(h.at), esc(h.code), esc(h.details)],
 		);
 	}
-	$("content").innerHTML = html;
+	$("content").innerHTML = (tab === "overview" ? CommandEditor.warnings(state.commandIssues, esc) : "") + html;
 	StatsUnsaved.mount(drafts);
 	bind();
 	icons();
+	if (focusedHeader) $(focusedHeader)?.focus({ preventScroll: true });
 }
 // App-owned dialogs preserve context and require a deliberate confirmation.
 async function confirmDialog(title, body, label = "Подтвердить") {
@@ -589,7 +712,10 @@ async function confirmDialog(title, body, label = "Подтвердить") {
 	);
 }
 function bind() {
+	TemplateEditor.disconnect();
 	StreaksEditor.bind(state, { call, refresh, notify, drafts: StatsUnsaved });
+	CommandEditor.bind(state, { call, refresh, render, notify, drafts: StatsUnsaved, confirmUnsaved, confirmDialog });
+	CommandEditor.bindSummary(state, { call, esc, icons, confirmDialog, notify, refresh });
 	FinaleEditor.bind(state, { call, refresh, notify, confirmDialog, drafts: StatsUnsaved });
 	const on = (id, fn) => {
 		if ($(id)) $(id).onclick = fn;
@@ -645,24 +771,24 @@ function bind() {
 		if (el.tagName === "SELECT" || el.type === "date") el.onchange = update;
 		else el.oninput = update;
 	});
-	document.querySelectorAll("[data-role-sort]").forEach((el) => {
+	document.querySelectorAll("[data-sort-table]").forEach((el) => {
+		const { sortTable: id, sortKey: key } = el.dataset;
+		const order = id === "roles" ? roleColumns : orders[id];
 		el.closest("th").setAttribute(
 			"aria-sort",
-			roleColumns.sort === el.dataset.roleSort
-				? roleColumns.direction === "asc"
+			order.sort === key
+				? order.direction === "asc"
 					? "ascending"
 					: "descending"
 				: "none",
 		);
 		el.onclick = () => {
-			roleColumns.direction =
-				roleColumns.sort === el.dataset.roleSort &&
-				roleColumns.direction === "asc"
-					? "desc"
-					: "asc";
-			roleColumns.sort = el.dataset.roleSort;
+			order.direction = order.sort === key
+				? (order.direction === "asc" ? "desc" : "asc")
+				: firstDirection(key);
+			order.sort = key;
+			if (id === "users") page = 0;
 			render();
-			document.querySelector(`[data-role-sort="${roleColumns.sort}"]`).focus();
 		};
 	});
 	on("roles-reset", () => {
@@ -675,7 +801,7 @@ function bind() {
 		render(); $("follow-search").focus(); $("follow-search").setSelectionRange(pos, pos);
 	};
 	if ($("sort")) {
-		$("sort").value = sort;
+		$("sort").value = orders.users.sort;
 		$("role-filter").value = roleFilter;
 		$("search").oninput = (e) => {
 			search = e.target.value;
@@ -686,7 +812,9 @@ function bind() {
 			$("search").setSelectionRange(pos, pos);
 		};
 		$("sort").onchange = (e) => {
-			sort = e.target.value;
+			orders.users.sort = e.target.value;
+			orders.users.direction = firstDirection(e.target.value);
+			page = 0;
 			render();
 		};
 		$("role-filter").onchange = (e) => {
@@ -822,6 +950,7 @@ function bind() {
 			);
 		};
 	if ($("overlay-form")) {
+		TemplateEditor.bind($("overlay-form"), "summary");
 		$("overlay-form").onsubmit = async (e) => {
 			e.preventDefault();
 			try {
@@ -830,6 +959,7 @@ function bind() {
 				notify(error.message, true);
 			}
 		};
+		bindBlockDrag($("block-order"));
 		$("block-order").onclick = (e) => {
 			const button = e.target.closest("[data-block-move]");
 			if (!button || button.disabled) return;
@@ -839,12 +969,7 @@ function bind() {
 			if (!other) return;
 			if (up) other.before(row);
 			else other.after(row);
-			const rows = [...$("block-order").children];
-			rows.forEach((item, i) => {
-				item.querySelector(".b-block-order__number").textContent = i + 1;
-				item.querySelector('[data-block-move="-1"]').disabled = i === 0;
-				item.querySelector('[data-block-move="1"]').disabled = i === rows.length - 1;
-			});
+			StatsUnsaved.numberBlocks($("block-order"));
 			(button.disabled ? row.querySelector('[data-block-move]:not(:disabled)') : button)?.focus();
 		};
 	}
@@ -891,12 +1016,64 @@ function bind() {
 		$("pin-status").textContent = pinState;
 	});
 }
+// Keep capture on the list while the dragged row changes its DOM position.
+function bindBlockDrag(list) {
+	const scroller = list.closest(".b-main"), toolbar = $("save-overlay").parentElement;
+	let drag, frame;
+	// Scroll through long lists and move the actual row, including its checkbox and actions.
+	function move() {
+		if (!list.isConnected || !drag) return;
+		const { row, y } = drag;
+		const top = toolbar.getBoundingClientRect().bottom, bottom = scroller.getBoundingClientRect().bottom;
+		const velocity = Math.max(-16, Math.min(16, Math.min(0, y - top - 36) + Math.max(0, y - bottom + 36)));
+		const previous = scroller.scrollTop;
+		if (velocity) scroller.scrollTop += velocity;
+		const target = [...list.children].find(item => {
+			if (item === row) return false;
+			const rect = item.getBoundingClientRect();
+			return y < rect.top + rect.height / 2;
+		}) || null;
+		if (row.nextElementSibling !== target) {
+			list.insertBefore(row, target);
+			StatsUnsaved.numberBlocks(list);
+		}
+		if (scroller.scrollTop !== previous) frame = requestAnimationFrame(move);
+	}
+	list.onpointerdown = e => {
+		if (drag || e.button !== 0 || !e.target.closest(".b-block-order__grip")) return;
+		e.preventDefault();
+		const row = e.target.closest("[data-block-key]");
+		drag = { row, y: e.clientY, id: e.pointerId, next: row.nextElementSibling };
+		list.setPointerCapture(e.pointerId);
+		list.dataset.dragging = "";
+		row.classList.add("b-block-order__item--moving");
+	};
+	list.onpointermove = e => {
+		if (drag?.id !== e.pointerId) return;
+		drag.y = e.clientY;
+		cancelAnimationFrame(frame);
+		move();
+	};
+	list.onpointerup = list.onpointercancel = list.onlostpointercapture = e => {
+		if (drag?.id !== e.pointerId) return;
+		cancelAnimationFrame(frame);
+		if (e.type !== "pointerup") {
+			list.insertBefore(drag.row, drag.next);
+			StatsUnsaved.numberBlocks(list);
+		}
+		drag.row.classList.remove("b-block-order__item--moving");
+		delete list.dataset.dragging;
+		drag = null;
+	};
+}
+// Save the order and design together.
 async function saveOverlay() {
 	if (!$("overlay-form").reportValidity()) throw Error("Проверьте поля оформления.");
 	const data = new FormData($("overlay-form"));
 	const submitted = StatsUnsaved.snapshot();
 	state.settings = await call("settings", {
 		accent: data.get("accent"),
+		summaryTemplate: TemplateEditor.read($("overlay-form")),
 		background: data.get("background"),
 		opacity: Number(data.get("opacity")),
 		dimOpacity: Number(data.get("dimOpacity")),
@@ -908,7 +1085,7 @@ async function saveOverlay() {
 		),
 	});
 	StatsUnsaved.accept(submitted);
-	notify("Оформление сохранено");
+	notify("Оформление и порядок сохранены");
 }
 // Show exact fields and return to the first pending edit when the user stays.
 async function confirmUnsaved(closing = false) {
@@ -931,8 +1108,9 @@ async function confirmUnsaved(closing = false) {
 async function navigate(next) {
 	if (next === tab || !await confirmUnsaved()) return;
 	StatsUnsaved.clear();
-	tab = next;
 	page = 0;
+	if (tab === "overlay") return refresh(true, next);
+	tab = next;
 	render();
 }
 $("nav").innerHTML = sections
@@ -971,7 +1149,10 @@ $("clear-filter").onclick = () => {
 	$("to").value = "";
 	void refresh(true);
 };
-$("refresh").onclick = () => refresh(true);
+$("refresh").onclick = () => {
+	TemplateEditor.resetSummary();
+	void refresh(true);
+};
 $("live-summary").onclick = toggleLiveSummary;
 $("export").onclick = () => action("exportStats", query(), "Экспорт завершён");
 $("collect").onclick = () =>
