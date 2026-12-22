@@ -77,14 +77,16 @@ function changed() {
 	}, 500);
 }
 function state(query = {}) {
-	const editor = query.overlayOnly === true;
+	const summary = query.overlayOnly === true;
+	const editor = summary || query.boardEditor === "commands" || query.boardEditor === "streaks";
 	return {
 		version: require("./package.json").version,
 		demo: isolated,
 		settings: store.settings(),
-		commandIssues: editor ? [] : engine.commandIssues({ sessionId: engine.current?.sessionId || engine.sessions()[0]?.id }),
+		commandIssues: summary || query.boardEditor === "streaks" ? [] : engine.commandIssues({ sessionId: engine.current?.sessionId || engine.sessions()[0]?.id }),
+		commandVersion: engine.observing && engine.current ? engine.current.sessionId + ":" + engine.commandRevision : "",
 		report: editor ? engine.reportHeader() : engine.report(query),
-		streaks: editor ? [] : engine.streaks(),
+		streaks: summary || query.boardEditor === "commands" ? [] : engine.streaks(),
 		auth: auth.view(),
 		twitch: { status: twitch.status, subscriptions: twitch.subscriptions },
 		source: overlay.view(),
@@ -281,7 +283,7 @@ async function start() {
 			try {
 				const value = await fn(input);
 				// A preview is a read. Notifying its own listener would start a refresh loop.
-				if (name !== "state" && name !== "previewSummary") changed();
+				if (!["state", "previewSummary", "commandRows", "windowState"].includes(name)) changed();
 				return { ok: true, value };
 			} catch (e) {
 				return { ok: false, error: e.message };

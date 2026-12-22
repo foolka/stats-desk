@@ -47,6 +47,7 @@ let state,
 	onlineOnly = false,
 	page = 0,
 	pending = false,
+	updateRanking,
 	refreshId = 0,
 	liveSummaryBusy = false,
 	toastTimer,
@@ -357,7 +358,9 @@ async function refresh(force = false, destination) {
 	const id = ++refreshId;
 	pending = true;
 	try {
-		const result = await call("state", (destination ?? tab) === "overlay" ? { overlayOnly: true } : query());
+		const view = destination ?? tab;
+		const result = await call("state", view === "overlay" ? { overlayOnly: true } :
+			["commands", "streaks"].includes(view) ? { boardEditor: view } : query());
 		if (id !== refreshId) return;
 		if (destination) tab = destination;
 		state = result;
@@ -400,6 +403,11 @@ async function refresh(force = false, destination) {
 			? "Демонстрационные данные. Рабочий канал и OBS не изменяются."
 			: `Сбор с ${date(state.report.collectedSince)}. Время в чате приблизительное, не время просмотра. Пропуски связи не засчитываются.`;
 		// Keep both the native board and the sandboxed frame mounted during live updates.
+		if (!force && updateRanking) {
+			updateRanking(state);
+			icons();
+			return;
+		}
 		if (tab === "overlay" && !force && $("overlay-form") && selected === $("session").value) {
 			$("summary-status").textContent = state.source.visible ? "Показ включён" : "Скрыт";
 			$("recovery-status").textContent = state.recovery.status;
@@ -582,7 +590,7 @@ function render() {
 				(u) => [person(u), count(u.amount), date(u.at)],
 			);
 	} else if (tab === "streaks") {
-		html = StreaksEditor.markup(state, { esc, icon, statsTable, person, date, count });
+		html = StreaksEditor.markup(state, { esc, icon });
 	} else if (tab === "commands") {
 		html = CommandEditor.markup(state, { esc, icon });
 	} else if (tab === "finale") {
@@ -711,10 +719,34 @@ async function confirmDialog(title, body, label = "Подтвердить") {
 		),
 	);
 }
+// The streak history can change independently of the preview and its controls.
+function bindTableSort(root) {
+	root.querySelectorAll("[data-sort-table]").forEach((el) => {
+		const { sortTable: id, sortKey: key } = el.dataset;
+		const order = id === "roles" ? roleColumns : orders[id];
+		el.closest("th").setAttribute(
+			"aria-sort",
+			order.sort === key
+				? order.direction === "asc"
+					? "ascending"
+					: "descending"
+				: "none",
+		);
+		el.onclick = () => {
+			order.direction = order.sort === key
+				? (order.direction === "asc" ? "desc" : "asc")
+				: firstDirection(key);
+			order.sort = key;
+			if (id === "users") page = 0;
+			render();
+		};
+	});
+}
 function bind() {
 	TemplateEditor.disconnect();
-	StreaksEditor.bind(state, { call, refresh, notify, drafts: StatsUnsaved });
-	CommandEditor.bind(state, { call, refresh, render, notify, drafts: StatsUnsaved, confirmUnsaved, confirmDialog });
+	const editor = { call, refresh, notify, drafts: StatsUnsaved, esc };
+	updateRanking = StreaksEditor.bind(state, { ...editor, statsTable, person, date, count, bindTableSort }) ??
+		CommandEditor.bind(state, { ...editor, render, confirmUnsaved, confirmDialog });
 	CommandEditor.bindSummary(state, { call, esc, icons, confirmDialog, notify, refresh });
 	FinaleEditor.bind(state, { call, refresh, notify, confirmDialog, drafts: StatsUnsaved });
 	const on = (id, fn) => {
@@ -771,26 +803,7 @@ function bind() {
 		if (el.tagName === "SELECT" || el.type === "date") el.onchange = update;
 		else el.oninput = update;
 	});
-	document.querySelectorAll("[data-sort-table]").forEach((el) => {
-		const { sortTable: id, sortKey: key } = el.dataset;
-		const order = id === "roles" ? roleColumns : orders[id];
-		el.closest("th").setAttribute(
-			"aria-sort",
-			order.sort === key
-				? order.direction === "asc"
-					? "ascending"
-					: "descending"
-				: "none",
-		);
-		el.onclick = () => {
-			order.direction = order.sort === key
-				? (order.direction === "asc" ? "desc" : "asc")
-				: firstDirection(key);
-			order.sort = key;
-			if (id === "users") page = 0;
-			render();
-		};
-	});
+	bindTableSort(document);
 	on("roles-reset", () => {
 		roleColumns = StatsRoles.defaults();
 		render();
@@ -1109,7 +1122,7 @@ async function navigate(next) {
 	if (next === tab || !await confirmUnsaved()) return;
 	StatsUnsaved.clear();
 	page = 0;
-	if (tab === "overlay") return refresh(true, next);
+	if (["overlay", "commands", "streaks"].includes(tab)) return refresh(true, next);
 	tab = next;
 	render();
 }

@@ -1,7 +1,7 @@
 {
 	"name": "stats-desk",
 	"productName": "Stats Desk",
-	"version": "0.5.2",
+	"version": "0.5.4",
 	"private": true,
 	"description": "Local Twitch audience statistics and roles with an OBS summary overlay",
 	"author": "FermionaPlay",

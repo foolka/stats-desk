@@ -29,9 +29,9 @@ const CommandEditor = (() => {
 				<button class="b-button b-button--primary" form="command-form" type="submit">${icon("save")}Сохранить</button>
 				<button class="b-button" id="show-command">${icon("play")}Показать топ-10</button>
 				<button class="b-button" id="hide-command">${icon("square")}Скрыть</button>
-				${state.source.commandVisible ? `<span class="b-tag">В OBS: ${esc(state.source.commandVisible)}</span>` : ""}
+				<span id="command-status" hidden></span>
 			</div>
-			${warnings(state.commandIssues, esc)}
+			<div id="command-issues" hidden></div>
 			<form id="command-form">
 				<section class="b-section">
 					<h2 class="b-heading">Что считать · текущий эфир</h2>
@@ -61,7 +61,7 @@ const CommandEditor = (() => {
 					</div>
 					<div class="b-notice" data-numeric>Только первый вызов за эфир. Ждём ответ на сообщение или текст с ником и результатом до 20 секунд.</div>
 				</section>
-				${StreaksEditor.controls(rule.board, esc, false, true)}
+				${StreaksEditor.controls(rule.board, esc, true)}
 				<div class="b-form-actions">
 					<button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить</button>
 				</div>
@@ -69,7 +69,7 @@ const CommandEditor = (() => {
 	}
 
 	// Keep preview data separate from results sent to OBS.
-	function bind(state, { call, refresh, render, notify, drafts, confirmUnsaved, confirmDialog }) {
+	function bind(state, { call, refresh, render, notify, drafts, esc, confirmUnsaved, confirmDialog }) {
 		const form = document.getElementById("command-form");
 		if (!form) return;
 		const el = form.elements, rules = state.settings.commands, saved = find(rules);
@@ -97,9 +97,36 @@ const CommandEditor = (() => {
 			preview.render();
 		};
 		update();
-		if (saved) call("commandRows", selected).then(data => {
-			if (form.isConnected) { rows = data; update(); }
-		}).catch(err => notify(err.message, true));
+		const status = document.getElementById("command-status");
+		const issues = document.getElementById("command-issues");
+		let version, visible, lastWarning;
+		// Status changes must not reload the selected command or its template.
+		const sync = next => {
+			if (visible !== next.source.commandVisible) {
+				visible = next.source.commandVisible;
+				status.hidden = !visible;
+				status.classList.toggle("b-tag", !!visible);
+				status.textContent = visible ? "В OBS: " + visible : "";
+			}
+			const warning = warnings(next.commandIssues, esc);
+			if (warning !== lastWarning) {
+				lastWarning = warning;
+				issues.innerHTML = warning;
+				issues.hidden = !warning;
+			}
+			if (!saved || version === next.commandVersion) return;
+			version = next.commandVersion;
+			call("commandRows", saved.trigger).then(data => {
+				if (!form.isConnected || next.commandVersion !== version || JSON.stringify(rows) === JSON.stringify(data)) return;
+				rows = data;
+				update();
+			}).catch(err => {
+				if (!form.isConnected || next.commandVersion !== version) return;
+				version = undefined;
+				notify(err.message, true);
+			});
+		};
+		sync(state);
 		form.addEventListener("change", update);
 		if (!saved) {
 			let title = "", command = "";
@@ -136,7 +163,7 @@ const CommandEditor = (() => {
 		form.onsubmit = e => { e.preventDefault(); void save(false); };
 		document.getElementById("show-command").onclick = () => save(true);
 		document.getElementById("hide-command").onclick = async () => {
-			try { await call("hideCommand"); await refresh(true); } catch (err) { notify(err.message, true); }
+			try { await call("hideCommand"); await refresh(); } catch (err) { notify(err.message, true); }
 		};
 		if (saved) document.getElementById("delete-command").onclick = async () => {
 			if (!await confirmDialog("Удалить " + selected + "?", "Настройки топа и его блок в итогах будут удалены. Собранные счётчики сохранятся.", "Удалить")) return;
@@ -145,12 +172,13 @@ const CommandEditor = (() => {
 					commands: rules.filter(c => c !== saved),
 					commandBlocks: state.settings.commandBlocks.filter(c => c.trigger !== selected),
 				});
-				if (state.source.commandVisible === selected) await call("hideCommand");
+				if (visible === selected) await call("hideCommand");
 				drafts.clear();
 				selected = undefined;
 				await refresh(true);
 			} catch (err) { notify(err.message, true); }
 		};
+		return sync;
 	}
 
 	// A manual entry can use counts collected earlier in this stream, without a chat display command.

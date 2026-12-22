@@ -32,6 +32,38 @@ function fixture(t) {
 	t.after(() => { if (store.db.isOpen) store.close(); fs.rmSync(root, { recursive: true, force: true }); });
 	return { engine, store, root, overlay, send, advance, session };
 }
+test("only viewer words reach session, all-time and OBS rankings without losing chat replies", t => {
+	const { engine, send, session, store } = fixture(t);
+	send("petya", "!хорни");
+	send("owner", "@petya, результат 74%", { chatter_user_login: "renamed_owner" });
+	send("guest", "!хорни");
+	send("MyBot", "@guest, результат 38%");
+	send("streamelements", "результат результат");
+	send("owner", "космос космос", {
+		message: { text: "космос космос Kappa", fragments: [
+			{ type: "text", text: "космос космос " },
+			{ type: "emote", text: "Kappa", emote: { id: "25" } },
+		] },
+	});
+	assert.deepEqual(engine.commandRows(percent).map(row => row.result), [74, 38]);
+	assert.equal(engine.report().users.find(user => user.id === "owner").messages, 2);
+	assert.equal(engine.report().emotes[0].label, "Kappa");
+	assert.deepEqual(engine.report().words, []);
+	send("guest", "космос");
+	for (const query of [{ sessionId: session }, {}]) {
+		assert.deepEqual(engine.report(query).words.map(w => [w.term, w.count]), [["космос", 1]]);
+		assert.deepEqual(engine.overlayCards(query).find(c => c.key === "words").rows, [{ name: "космос", value: 1 }]);
+	}
+	assert.deepEqual(new Engine(store).report().words.map(w => w.term), ["космос"]);
+});
+test("bot badges exclude only the marked messages, not moderators or similar names", t => {
+	const { engine, send } = fixture(t);
+	const mod = { set_id: "moderator", id: "1" };
+	send("helper", "рассылка", { badges: [mod, { set_id: "bot-badge", id: "1" }] });
+	send("helper", "звездопад", { badges: [mod] });
+	send("mybot_fan", "звездопад");
+	assert.deepEqual(engine.report().words.map(w => [w.term, w.count]), [["звездопад", 2]]);
+});
 test("match by viewer rather than arrival order, ignore duplicates and untrusted senders", t => {
 	const { send, engine } = fixture(t);
 	send("petya2", "!ХОРНИ  \u034f");

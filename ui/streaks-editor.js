@@ -1,7 +1,7 @@
 const StreaksEditor = (() => {
 	let observer;
 	// Both types of timed top ten use the same positioning and style controls.
-	function controls(s, esc, hasRows, custom = false) {
+	function controls(s, esc, custom = false) {
 		const number = (key, label, min, max) => `
 			<label class="b-field">${label}
 				<input class="b-input" name="${key}" type="number" min="${min}" max="${max}" value="${s[key]}" required>
@@ -27,7 +27,7 @@ const StreaksEditor = (() => {
 							<div class="streak-board b-streak-preview__board" id="streak-board" tabindex="0" role="group" aria-label="Положение топа" title="Переместить топ"></div>
 						</div>
 					</div>
-					<div class="b-muted b-spaced" id="preview-note">${hasRows ? "Предпросмотр последних полученных данных" : "Предпросмотр: пример без записи в базу"}</div>
+					<div class="b-muted b-spaced" id="preview-note"></div>
 					<div class="b-form-grid">
 						${number("scale", "Масштаб всего окна, %", 25, 200)}
 						${number("x", "Позиция X", 0, 1920)}
@@ -52,27 +52,21 @@ const StreaksEditor = (() => {
 				</section>`;
 	}
 	// Keep the preview disconnected from OBS and the collection database.
-	function markup(state, { esc, icon, statsTable, person, date, count }) {
+	function markup(state, { esc, icon }) {
 		const s = state.settings.streaks;
 		return `
 			<div class="b-toolbar b-toolbar--sticky">
 				<button class="b-button b-button--primary" type="submit" form="streaks-form">${icon("save")}Сохранить</button>
 				<button class="b-button" id="show-streaks">${icon("play")}Показать топ-10</button>
 				<button class="b-button" id="hide-streaks">${icon("square")}Скрыть стрики</button>
-				<span class="b-tag">${state.source.streakVisible ? "Показ включён" : "Скрыт"}</span>
+				<span class="b-tag" id="streak-status"></span>
 			</div>
 			<div class="b-notice">Серии посещений, которыми зрители поделились в Twitch. Неизвестные изменения между сообщениями не учитываются.</div>
 			<form id="streaks-form">
-				${controls(s, esc, state.streaks.length)}
+				${controls(s, esc)}
 				<div class="b-form-actions"><button class="b-button b-button--primary" type="submit">${icon("save")}Сохранить</button></div>
 			</form>
-			<section class="b-section">
-				<h2 class="b-heading">Последние полученные стрики · ${state.streaks.length}</h2>
-				${statsTable(
-					"streaks", { name: "Зритель", streak: "Эфиров подряд", best: "Лучший известный", observed: "Получено" },
-					state.streaks, (u) => [person(u), count(u.streak), count(u.best), date(u.observed)],
-				)}
-			</section>`;
+			<section class="b-section" id="streak-history"></section>`;
 	}
 	// Drag and keyboard movement use original 1920x1080 coordinates, not CSS pixels.
 	function previewBoard(form, rows, info) {
@@ -92,10 +86,11 @@ const StreaksEditor = (() => {
 			form.elements.y.value = s.y;
 			form.elements.scale.value = s.scale;
 		};
-		const resize = () => { scene.style.transform = `scale(${preview.clientWidth / 1920})`; render(); };
+		const resize = () => { scene.style.transform = `scale(${preview.clientWidth / 1920})`; };
 		observer = new ResizeObserver(resize);
 		observer.observe(preview);
 		resize();
+		render();
 		let typing;
 		form.oninput = event => {
 			clearTimeout(typing);
@@ -131,12 +126,37 @@ const StreaksEditor = (() => {
 		return { read, render };
 	}
 	// Save and display the Twitch streaks independently of custom rankings.
-	function bind(state, { call, refresh, notify, drafts }) {
+	function bind(state, { call, refresh, notify, drafts, statsTable, person, date, count, bindTableSort }) {
 		observer?.disconnect();
 		const form = document.getElementById("streaks-form");
 		if (!form) return;
-		const rows = state.streaks.length ? state.streaks : Array.from({ length: 10 }, (_, i) => ({ name: "Зритель " + (i + 1), streak: 50 - i * 3 }));
-		const { read } = previewBoard(form, () => rows);
+		const examples = Array.from({ length: 10 }, (_, i) => ({ name: "Зритель " + (i + 1), streak: 50 - i * 3 }));
+		let rows = state.streaks;
+		const { read, render } = previewBoard(form, () => rows.length ? rows : examples);
+		const history = document.getElementById("streak-history");
+		const status = document.getElementById("streak-status");
+		const top = list => JSON.stringify(list.slice(0, 10).map(u => [u.name, u.login, u.streak, u.avatar]));
+		let previous;
+		// A new entry below the top ten affects the history only.
+		const update = next => {
+			const label = next.source.streakVisible ? "Показ включён" : "Скрыт";
+			if (status.textContent !== label) status.textContent = label;
+			const snapshot = JSON.stringify(next.streaks);
+			if (previous === snapshot) return;
+			const changed = top(rows) !== top(next.streaks);
+			rows = next.streaks;
+			document.getElementById("preview-note").textContent = rows.length ? "Предпросмотр последних полученных данных" : "Предпросмотр: пример без записи в базу";
+			history.innerHTML = `
+				<h2 class="b-heading">Последние полученные стрики · ${rows.length}</h2>
+				${statsTable(
+					"streaks", { name: "Зритель", streak: "Эфиров подряд", best: "Лучший известный", observed: "Получено" },
+					rows, (u) => [person(u), count(u.streak), count(u.best), date(u.observed)],
+				)}`;
+			if (previous !== undefined) bindTableSort(history);
+			previous = snapshot;
+			if (changed) render();
+		};
+		update(state);
 		const save = async () => {
 			if (!form.reportValidity()) return false;
 			if (!/^![\p{L}\p{N}_-]{1,30}$/u.test(form.elements.command.value.trim())) throw Error("Команда начинается с ! и не содержит пробелов.");
@@ -158,6 +178,7 @@ const StreaksEditor = (() => {
 			try { await call("hideStreaks"); notify("Стрики скрыты"); }
 			catch (err) { notify(err.message, true); }
 		};
+		return update;
 	}
 	return { markup, bind, controls, previewBoard };
 })();

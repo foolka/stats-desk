@@ -47,7 +47,8 @@ function record(db, event, session, at, settings) {
 	db.prepare("INSERT INTO command_counts VALUES(?,?,?,1) ON CONFLICT DO UPDATE SET uses=uses+1")
 		.run(trigger, session, event.chatter_user_id);
 	const rule = settings.commands.find(c => c.trigger === trigger);
-	if (!rule || rule.metric === "count") return;
+	// Only a tracked count changes its ranking immediately; numbers wait for a reply.
+	if (!rule || rule.metric === "count") return Boolean(rule);
 	// Two unanswered calls are indistinguishable unless Twitch supplies the reply ID.
 	db.prepare(`INSERT INTO command_attempts(id,trigger,metric,session_id,user_id,at) VALUES(?,?,?,?,?,?)
 		ON CONFLICT(trigger,metric,session_id,user_id) DO UPDATE SET reason='repeat'

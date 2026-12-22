@@ -60,6 +60,32 @@ async function run(app, page, source, output) {
 	assert.equal(await board.locator(".streak-board__value").first().innerText().then(text => text.replace(/\s/g, "")), "1250");
 	await save.click();
 	await page.locator('#tracked option[value="!кубики"]').waitFor({ state: "attached" });
+	// A read must not feed back into desk:changed, even when the form is clean and unfocused.
+	await page.waitForTimeout(750);
+	await app.evaluate(() => {
+		const engine = globalThis.liveSummaryTestEngine;
+		const rows = engine.commandRows;
+		globalThis.rankReads = 0;
+		engine.commandRows = function (rule) {
+			globalThis.rankReads++;
+			return rows.call(this, rule);
+		};
+	});
+	const stable = await page.evaluate(async () => {
+		const form = document.getElementById("command-form");
+		const firstRow = form.querySelector(".streak-board__row");
+		let changes = 0;
+		const stop = desk.onChanged(() => changes++);
+		await desk.call("commandRows", "!кубики");
+		await refresh();
+		await refresh();
+		await new Promise(resolve => setTimeout(resolve, 1200));
+		stop();
+		return { changes, form: form.isConnected, row: firstRow.isConnected };
+	});
+	assert.deepEqual({ ...stable, reads: await app.evaluate(() => globalThis.rankReads) },
+		{ changes: 0, form: true, row: true, reads: 1 });
+	const editor = await page.locator("#command-form").elementHandle();
 	await app.evaluate(() => {
 		const engine = globalThis.liveSummaryTestEngine;
 		const owner = engine.store.meta("channel").id;
@@ -90,6 +116,10 @@ async function run(app, page, source, output) {
 	assert.equal(await source.locator("#streaks").evaluate(el => el.offsetLeft), x - 1);
 	await source.screenshot({ path: path.join(output, "command-board.png"), omitBackground: true });
 	await page.locator(".b-command__warning").first().waitFor();
+	await board.locator(".streak-board__value").first().filter({ hasText: /1\s?250/ }).waitFor();
+	assert.ok(await editor.evaluate(form => form.isConnected));
+	assert.match(await page.locator("#preview-note").textContent(), /Результаты зрителей/);
+	assert.match(await page.locator("#command-status").textContent(), /!хорни/);
 	await page.locator("#hide-command").click();
 	await source.locator("#streaks").waitFor({ state: "hidden" });
 	await page.locator("#show-command").click();

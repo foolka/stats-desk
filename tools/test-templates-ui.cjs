@@ -37,6 +37,26 @@ async function run(app, page, source, output) {
 	const clean = () => page.waitForFunction(() => !StatsUnsaved.changes().length);
 	const mini = page.frameLocator(".b-template__scene iframe");
 	const preview = page.locator(".b-template__preview");
+	// Both the position canvas and HTML editor must keep their live documents on status ticks.
+	const stablePreview = async () => {
+		await clean();
+		await page.waitForFunction(() => !pending && document.querySelector("#streak-board iframe") &&
+			document.querySelector(".b-template__scene iframe"));
+		await page.locator("#streak-board").focus();
+		const frames = await page.locator("#streak-board iframe, .b-template__scene iframe").elementHandles();
+		assert.equal(frames.length, 2);
+		const loads = await page.evaluate(async () => {
+			let total = 0;
+			for (const frame of document.querySelectorAll("#streak-board iframe, .b-template__scene iframe"))
+				frame.addEventListener("load", () => total++);
+			await refresh();
+			await refresh();
+			await new Promise(resolve => setTimeout(resolve, 1100));
+			return total;
+		});
+		for (const frame of frames) assert.ok(await frame.evaluate(el => el.isConnected));
+		assert.equal(loads, 0);
+	};
 	const shot = name => page.screenshot({ path: path.join(output, "template-" + name + ".png") });
 	const size = (width, height) => app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setSize(w, h), [width, height]);
 	await page.evaluate(() => {
@@ -184,7 +204,28 @@ async function run(app, page, source, output) {
 	await source.locator("#summary-custom iframe").waitFor({ state: "detached" });
 	await tab("streaks");
 	await custom.click();
+	await page.locator('[form="streaks-form"]').click();
+	await page.waitForFunction(() => !pending && state.settings.streaks.template.mode === "custom");
 	await mini.locator(".b-rank").first().waitFor();
+	await stablePreview();
+	const title = page.locator('#streaks-form [name="title"]');
+	const savedTitle = await title.inputValue();
+	const streakForm = await page.locator("#streaks-form").elementHandle();
+	await title.fill("Черновик редактора");
+	await app.evaluate(() => {
+		const engine = globalThis.liveSummaryTestEngine;
+		engine.ingest("channel.chat.notification", {
+			broadcaster_user_id: engine.store.meta("channel").id, notice_type: "watch_streak",
+			watch_streak: { streak_count: 54321 }, message_id: "new-streak",
+			chatter_user_id: "incoming", chatter_user_login: "newleader", chatter_user_name: "NewLeader",
+		}, "new-streak", Date.now());
+	});
+	await mini.locator(".b-rank").first().filter({ hasText: "NewLeader" }).waitFor();
+	await page.locator("#streak-history").getByText("NewLeader", { exact: true }).first().waitFor();
+	assert.ok(await streakForm.evaluate(el => el.isConnected));
+	assert.equal(await title.inputValue(), "Черновик редактора");
+	await title.fill(savedTitle);
+	await clean();
 	await preview.evaluate(el => el.scrollIntoView({ block: "center" }));
 	await shot("streak");
 	await size(1000, 720);
@@ -238,6 +279,8 @@ async function run(app, page, source, output) {
 	await html.fill('<div class="result">{{command}} {{#rows}}{{rank}} {{name}} {{value}}{{/rows}}</div>');
 	await page.locator('[form="command-form"]').click();
 	await page.locator('#tracked option[value="!игра"]').waitFor({ state: "attached" });
+	await mini.locator(".result").waitFor();
+	await stablePreview();
 	await app.evaluate(() => {
 		const engine = globalThis.liveSummaryTestEngine;
 		engine.ingest("channel.chat.message", {
@@ -245,6 +288,8 @@ async function run(app, page, source, output) {
 			chatter_user_name: "Player", message_id: "play1", message: { text: "!игра" },
 		}, "play1", Date.now());
 	});
+	await mini.locator(".result").filter({ hasText: "Player 1" }).waitFor();
+	await stablePreview();
 	await page.locator("#show-command").click();
 	await streak.locator(".result").waitFor();
 	assert.match(await streak.locator(".result").textContent(), /!игра 1 Player 1/);

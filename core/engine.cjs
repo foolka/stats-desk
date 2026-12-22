@@ -16,6 +16,13 @@ const person = (e, prefix = "user") => ({
 });
 const safeAvatar = (value) =>
 	/^https:\/\/static-cdn\.jtvnw\.net\//i.test(value || "") ? value : "";
+// Global exclusions already ran; keep owner and bot replies available to command tracking.
+function viewerWords(event, settings) {
+	if (event.chatter_user_id === event.broadcaster_user_id) return false;
+	if (Array.isArray(event.badges) && event.badges.some(badge => badge?.set_id === "bot-badge")) return false;
+	const login = normalizeLogin(event.chatter_user_login);
+	return !settings.commands.some(rule => rule.bots.split(", ").includes(login));
+}
 // Keep lexical tokens separate from mentions, links and native Twitch emote fragments.
 function tokens(message, settings) {
 	const stop = new Set(
@@ -59,6 +66,7 @@ class Engine {
 		Object.assign(this, { store, now, changed, chat });
 		this.followers = new (require("./followers.cjs").Followers)(store, (type, at) => this.sessionFor(type, at));
 		this.current = null;
+		this.commandRevision = 0;
 		this.resetPresence();
 		this.observing = false;
 	}
@@ -295,13 +303,16 @@ class Engine {
 				const u = person(e, "chatter_user"),
 					sid = this.sessionFor("message", at), s = this.store.settings();
 				const settled = commands.settle(this.store.db, e, sid, at, s);
+				if (settled) this.commandRevision++;
 				if (this.excluded(u.login)) return settled;
 				this.store.user(u, at);
 				this.store.addCount(sid, u.id, "messages", 1);
-				commands.record(this.store.db, e, sid, at, s);
+				if (commands.record(this.store.db, e, sid, at, s)) this.commandRevision++;
 				if (!(s.hideCommands && /^\s*[!\/]/u.test(e.message.text))) {
 					const parsed = tokens(e.message, s);
-					for (const w of parsed.words) this.store.addTerm(sid, "word", w, w);
+					if (parsed.words.length && viewerWords(e, s)) {
+						for (const w of parsed.words) this.store.addTerm(sid, "word", w, w);
+					}
 					for (const em of parsed.emotes)
 						this.store.addTerm(sid, "emote", em.id, em.label, em.image);
 				}

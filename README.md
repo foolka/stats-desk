@@ -2,6 +2,8 @@
 
 Windows app for a Twitch broadcaster's local statistics and role management, with customizable OBS summaries. Free public release under GPL-2.0-or-later.
 
+**0.5.4: Command rankings and OBS templates.** Track uses or the first numeric result per viewer and stream. Add rankings to summaries, reorder blocks, and preview custom HTML/CSS for streaks, commands and summaries. Your OBS source stays the same.
+
 ## Start
 
 1. Open **Подключение** and sign in as the channel owner. The public Twitch Client ID is included; no client secret is used.
